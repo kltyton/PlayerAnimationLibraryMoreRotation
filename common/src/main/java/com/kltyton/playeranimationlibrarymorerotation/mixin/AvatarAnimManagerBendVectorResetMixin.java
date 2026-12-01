@@ -10,18 +10,22 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Clears PALMore vector bend sidecar state after PAL copied vanilla part data
- * and before AvatarAnimManager lets the current animation stack write this bone.
+ * Clears PALMore vector bend, transform, pivot, and channel-mask sidecar state after PAL
+ * copied vanilla part data and before AvatarAnimManager lets the current animation stack write this bone.
  */
 @Mixin(AvatarAnimManager.class)
 public class AvatarAnimManagerBendVectorResetMixin {
     @Inject(method = "updatePart", at = @At("HEAD"))
+    @SuppressWarnings("removal")
     private void palMore$resetVectorBendBeforeAnimation(ModelPart part, PlayerAnimBone bone, CallbackInfo ci) {
         if (bone instanceof PalMoreBendHolder holder) {
             holder.palMore$setBend(bone.bend, 0.0F, 0.0F);
             holder.palMore$setBendVectorOverride(false);
             holder.palMore$setBendTransform(0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F);
             holder.palMore$setBendTransformOverride(false);
+            holder.palMore$setBendPivot(0.0F, 0.0F, 0.0F);
+            holder.palMore$setBendPivotOverride(false);
+            holder.palMore$setChannelMask(0);
         }
     }
 }

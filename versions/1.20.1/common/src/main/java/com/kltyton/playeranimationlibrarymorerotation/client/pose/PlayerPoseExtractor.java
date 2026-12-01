@@ -1,0 +1,434 @@
+package com.kltyton.playeranimationlibrarymorerotation.client.pose;
+
+import com.kltyton.playeranimationlibrarymorerotation.api.diagnostics.PalMoreDiagnostics;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.BendSegmentPose;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.PlayerBonePose;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.PlayerPoseAccess;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.PlayerPoseSnapshot;
+import com.kltyton.playeranimationlibrarymorerotation.client.PalMoreClientAnimations;
+import com.kltyton.playeranimationlibrarymorerotation.client.compat.PalMoreAnimationResolver;
+import com.kltyton.playeranimationlibrarymorerotation.compat.PalMoreBendState;
+import dev.kosmx.playerAnim.api.TransformType;
+import dev.kosmx.playerAnim.api.layered.IAnimation;
+import dev.kosmx.playerAnim.api.layered.KeyframeAnimationPlayer;
+import dev.kosmx.playerAnim.api.layered.ModifierLayer;
+import dev.kosmx.playerAnim.core.util.Vec3f;
+import dev.kosmx.playerAnim.impl.IAnimatedPlayer;
+import dev.kosmx.playerAnim.impl.animation.AnimationApplier;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Extracts a complete immutable {@link PlayerPoseSnapshot} from an AbstractClientPlayer's active
+ * playerAnimator 1.20.1 stack + PALMore sidecar channels, caching it in {@link PlayerPoseCache}
+ * (P01 / P02 / P14 / P15 / P16 / P20 / P21 / C04 / C05).
+ */
+public final class PlayerPoseExtractor {
+    private static final float PIXEL_TO_BLOCK = 1.0F / 16.0F;
+    private static final float EPSILON = 1.0E-5F;
+
+    private static final Map<String, String> CANONICAL_TO_PA_NAME = Map.ofEntries(
+            Map.entry("body", "body"),
+            Map.entry("head", "head"),
+            Map.entry("torso", "torso"),
+            Map.entry("right_arm", "rightArm"),
+            Map.entry("left_arm", "leftArm"),
+            Map.entry("right_leg", "rightLeg"),
+            Map.entry("left_leg", "leftLeg"),
+            Map.entry("right_item", "rightItem"),
+            Map.entry("left_item", "leftItem"),
+            Map.entry("cape", "cape"),
+            Map.entry("elytra", "elytra")
+    );
+
+    private static final List<String> STANDARD_BONES = List.of(
+            "body", "head", "torso",
+            "right_arm", "left_arm",
+            "right_leg", "left_leg",
+            "right_item", "left_item",
+            "cape", "elytra"
+    );
+
+    private static final Map<String, float[]> STANDARD_PIVOTS_PX = Map.ofEntries(
+            Map.entry("body", new float[] { 0.0F, 12.0F, 0.0F }),
+            Map.entry("head", new float[] { 0.0F, 24.0F, 0.0F }),
+            Map.entry("torso", new float[] { 0.0F, 24.0F, 0.0F }),
+            Map.entry("right_arm", new float[] { 5.0F, 22.0F, 0.0F }),
+            Map.entry("left_arm", new float[] { -5.0F, 22.0F, 0.0F }),
+            Map.entry("right_leg", new float[] { 2.0F, 12.0F, 0.0F }),
+            Map.entry("left_leg", new float[] { -2.0F, 12.0F, 0.0F }),
+            Map.entry("right_item", new float[] { 6.0F, 12.0F, -2.0F }),
+            Map.entry("left_item", new float[] { -6.0F, 12.0F, -2.0F }),
+            Map.entry("cape", new float[] { 0.0F, 24.0F, 2.0F }),
+            Map.entry("elytra", new float[] { 0.0F, 24.0F, 2.0F })
+    );
+
+    private PlayerPoseExtractor() {
+    }
+
+    public static PlayerPoseSnapshot extract(AbstractClientPlayer player, float partialTick, boolean firstPersonPass) {
+        long startNanos = PalMoreDiagnostics.isEnabled() ? System.nanoTime() : 0L;
+
+        AnimationApplier applier = player instanceof IAnimatedPlayer animated ? animated.playerAnimator_getAnimation() : null;
+        boolean active = applier != null && applier.isActive();
+        float animTick = resolveCurrentAnimationTick(player, partialTick);
+        long gameTime = player.level() != null ? player.level().getGameTime() : 0L;
+
+        PlayerPoseSnapshot cached = PlayerPoseCache.instance().getIfFresh(
+                player.getId(), gameTime, partialTick, animTick, firstPersonPass
+        );
+        if (cached != null) {
+            return cached;
+        }
+
+        double worldX = Mth.lerp(partialTick, player.xo, player.getX());
+        double worldY = Mth.lerp(partialTick, player.yo, player.getY());
+        double worldZ = Mth.lerp(partialTick, player.zo, player.getZ());
+        float bodyYawDeg = Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot);
+        boolean mirrored = PalMoreClientAnimations.isMirrored(player);
+
+        Map<String, PlayerBonePose> bones = new LinkedHashMap<>(STANDARD_BONES.size());
+        if (active) {
+            for (String canonical : STANDARD_BONES) {
+                String paName = CANONICAL_TO_PA_NAME.getOrDefault(canonical, canonical);
+                bones.put(canonical, sampleBone(applier, canonical, paName));
+            }
+        } else {
+            for (String canonical : STANDARD_BONES) {
+                bones.put(canonical, identityBone(canonical));
+            }
+        }
+
+        PlayerPoseSnapshot previous = PlayerPoseCache.instance().getPrevious(player.getId());
+        PlayerPoseSnapshot snapshot = buildSnapshot(
+                player.getId(),
+                player.getUUID(),
+                gameTime,
+                partialTick,
+                animTick,
+                active,
+                mirrored,
+                firstPersonPass,
+                worldX,
+                worldY,
+                worldZ,
+                bodyYawDeg,
+                1.0F,
+                bones,
+                previous
+        );
+
+        PlayerPoseCache.instance().put(snapshot);
+        if (startNanos != 0L) {
+            PalMoreDiagnostics.recordPoseExtraction(System.nanoTime() - startNanos);
+        }
+        PlayerPoseAccess.dispatchPoseExtracted(snapshot);
+        return snapshot;
+    }
+
+    private static float resolveCurrentAnimationTick(AbstractClientPlayer player, float partialTick) {
+        ModifierLayer<IAnimation> layer = PalMoreClientAnimations.getLayer(player);
+        if (layer != null && layer.getAnimation() instanceof KeyframeAnimationPlayer kf) {
+            return kf.getCurrentTick() + partialTick;
+        }
+        return 0.0F;
+    }
+
+    private static PlayerBonePose sampleBone(AnimationApplier applier, String canonical, String paName) {
+        Vec3f pos = applier.get3DTransform(paName, TransformType.POSITION, new Vec3f(0.0F, 0.0F, 0.0F));
+        Vec3f rot = applier.get3DTransform(paName, TransformType.ROTATION, new Vec3f(0.0F, 0.0F, 0.0F));
+        Vec3f nativeBend = applier.get3DTransform(paName, TransformType.BEND, new Vec3f(0.0F, 0.0F, 0.0F));
+        Vector3f scale = PalMoreAnimationResolver.resolveScale(applier, paName);
+        PalMoreBendState bend = PalMoreAnimationResolver.resolveBend(applier, paName);
+
+        float nativeBendX = nativeBend.getY();
+        float bendX = bend.vectorOverride() ? bend.bendX() : nativeBendX;
+
+        return new PlayerBonePose(
+                canonical,
+                pos.getX(), pos.getY(), pos.getZ(),
+                rot.getX(), rot.getY(), rot.getZ(),
+                scale.x, scale.y, scale.z,
+                nativeBendX,
+                bendX, bend.bendY(), bend.bendZ(),
+                bend.positionX(), bend.positionY(), bend.positionZ(),
+                bend.scaleX(), bend.scaleY(), bend.scaleZ(),
+                bend.pivotX(), bend.pivotY(), bend.pivotZ(),
+                bend.vectorOverride(), bend.transformOverride(), bend.pivotOverride()
+        );
+    }
+
+    public static PlayerPoseSnapshot buildSnapshot(
+            int entityId,
+            UUID entityUuid,
+            long gameTime,
+            float partialTick,
+            float animationTick,
+            boolean animationActive,
+            boolean mirrored,
+            boolean firstPersonPass,
+            double worldX,
+            double worldY,
+            double worldZ,
+            float bodyYawDeg,
+            float entityScale,
+            Map<String, PlayerBonePose> bones,
+            @Nullable PlayerPoseSnapshot previous
+    ) {
+        float safeScale = Float.isFinite(entityScale) && entityScale > 0.0F ? entityScale : 1.0F;
+        Matrix4f entityRootWorld = new Matrix4f()
+                .translation((float) worldX, (float) worldY, (float) worldZ)
+                .rotateY((float) Math.toRadians(180.0F - bodyYawDeg))
+                .scale(safeScale);
+
+        Matrix4f bodyModelMat = new Matrix4f();
+        PlayerBonePose bodyBone = bones.getOrDefault("body", identityBone("body"));
+        applyBodyTransform(bodyModelMat, bodyBone);
+
+        Matrix4f modelPartSpace = new Matrix4f(bodyModelMat)
+                .scale(-1.0F, -1.0F, 1.0F)
+                .translate(0.0F, -24.0F * PIXEL_TO_BLOCK, 0.0F);
+
+        Map<String, Matrix4f> boneModelMatrices = new LinkedHashMap<>(bones.size());
+        Map<String, Matrix4f> boneWorldMatrices = new LinkedHashMap<>(bones.size());
+        Map<String, BendSegmentPose> bendSegments = new LinkedHashMap<>(5);
+
+        Matrix4f bodyCenterModel = new Matrix4f(bodyModelMat).translate(0.0F, 12.0F * PIXEL_TO_BLOCK, 0.0F);
+        boneModelMatrices.put("body", bodyCenterModel);
+        boneWorldMatrices.put("body", new Matrix4f(entityRootWorld).mul(bodyCenterModel));
+
+        for (String name : List.of("head", "torso", "right_arm", "left_arm", "right_leg", "left_leg", "cape", "elytra")) {
+            PlayerBonePose pose = bones.getOrDefault(name, identityBone(name));
+            float[] pivotPx = STANDARD_PIVOTS_PX.get(name);
+            Matrix4f boneModel = new Matrix4f(modelPartSpace);
+            applyStandardBoneTransform(boneModel, pivotPx, pose);
+            Matrix4f boneWorldYUp = toWorldRightHanded(entityRootWorld, boneModel);
+            boneModelMatrices.put(name, boneModel);
+            boneWorldMatrices.put(name, boneWorldYUp);
+        }
+
+        addTorsoBendSegment(bendSegments, entityRootWorld, boneModelMatrices.get("torso"), bones.getOrDefault("torso", identityBone("torso")));
+        addLimbBendSegment(bendSegments, "right_arm_bend", "right_arm", 4.0F, entityRootWorld, boneModelMatrices.get("right_arm"), bones.getOrDefault("right_arm", identityBone("right_arm")));
+        addLimbBendSegment(bendSegments, "left_arm_bend", "left_arm", 4.0F, entityRootWorld, boneModelMatrices.get("left_arm"), bones.getOrDefault("left_arm", identityBone("left_arm")));
+        addLimbBendSegment(bendSegments, "right_leg_bend", "right_leg", 6.0F, entityRootWorld, boneModelMatrices.get("right_leg"), bones.getOrDefault("right_leg", identityBone("right_leg")));
+        addLimbBendSegment(bendSegments, "left_leg_bend", "left_leg", 6.0F, entityRootWorld, boneModelMatrices.get("left_leg"), bones.getOrDefault("left_leg", identityBone("left_leg")));
+
+        computeHeldItemMatrices(
+                "right_item", false,
+                boneModelMatrices.get("right_arm"),
+                bones.getOrDefault("right_arm", identityBone("right_arm")),
+                bones.getOrDefault("right_item", identityBone("right_item")),
+                entityRootWorld, boneModelMatrices, boneWorldMatrices
+        );
+        computeHeldItemMatrices(
+                "left_item", true,
+                boneModelMatrices.get("left_arm"),
+                bones.getOrDefault("left_arm", identityBone("left_arm")),
+                bones.getOrDefault("left_item", identityBone("left_item")),
+                entityRootWorld, boneModelMatrices, boneWorldMatrices
+        );
+
+        Map<String, Vec3> velocities = PlayerPoseCache.instance().computeVelocities(
+                previous, gameTime, partialTick, boneWorldMatrices
+        );
+
+        return new PlayerPoseSnapshot(
+                entityId,
+                entityUuid,
+                gameTime,
+                partialTick,
+                animationTick,
+                animationActive,
+                mirrored,
+                firstPersonPass,
+                worldX,
+                worldY,
+                worldZ,
+                bodyYawDeg,
+                safeScale,
+                bones,
+                boneModelMatrices,
+                boneWorldMatrices,
+                bendSegments,
+                velocities
+        );
+    }
+
+    private static PlayerBonePose identityBone(String name) {
+        return new PlayerBonePose(
+                name,
+                0.0F, 0.0F, 0.0F,
+                0.0F, 0.0F, 0.0F,
+                1.0F, 1.0F, 1.0F,
+                0.0F,
+                0.0F, 0.0F, 0.0F,
+                0.0F, 0.0F, 0.0F,
+                1.0F, 1.0F, 1.0F,
+                0.0F, 0.0F, 0.0F,
+                false, false, false
+        );
+    }
+
+    /** 1.20.1 playerAnimator + PALMore body order: translate(+12px) -> rotate -> unpivot(-12px) -> scale. */
+    private static void applyBodyTransform(Matrix4f mat, PlayerBonePose body) {
+        mat.translate(
+                -body.posX() * PIXEL_TO_BLOCK,
+                body.posY() * PIXEL_TO_BLOCK + 12.0F * PIXEL_TO_BLOCK,
+                body.posZ() * PIXEL_TO_BLOCK
+        );
+        applyRotationZYX(mat, -body.rotX(), -body.rotY(), body.rotZ());
+        mat.translate(0.0F, -12.0F * PIXEL_TO_BLOCK, 0.0F);
+        mat.scale(safeScale(body.scaleX()), safeScale(body.scaleY()), safeScale(body.scaleZ()));
+    }
+
+    private static void applyStandardBoneTransform(Matrix4f mat, float[] pivotPx, PlayerBonePose bone) {
+        mat.translate(
+                (-pivotPx[0] + bone.posX()) * PIXEL_TO_BLOCK,
+                (24.0F - pivotPx[1] - bone.posY()) * PIXEL_TO_BLOCK,
+                (pivotPx[2] + bone.posZ()) * PIXEL_TO_BLOCK
+        );
+        applyRotationZYX(mat, bone.rotX(), bone.rotY(), bone.rotZ());
+        mat.scale(safeScale(bone.scaleX()), safeScale(bone.scaleY()), safeScale(bone.scaleZ()));
+    }
+
+    private static void addTorsoBendSegment(
+            Map<String, BendSegmentPose> out,
+            Matrix4f entityRootWorld,
+            Matrix4f torsoModelMat,
+            PlayerBonePose torso
+    ) {
+        float hingeX = torso.bendPivotX();
+        float hingeY = 6.0F - torso.bendPivotY();
+        float hingeZ = torso.bendPivotZ();
+        Matrix4f local = buildBendLocalMatrix(torso, hingeX, hingeY, hingeZ);
+        local.translate(0.0F, -3.0F * PIXEL_TO_BLOCK, 0.0F);
+        Matrix4f model = new Matrix4f(torsoModelMat).mul(local);
+        Matrix4f world = toWorldRightHanded(entityRootWorld, model);
+        Quaternionf bendRot = torso.bendQuaternion();
+        out.put("torso_bend", new BendSegmentPose(
+                "torso_bend", "torso", new Vector3f(hingeX, hingeY, hingeZ), bendRot, local, model, world
+        ));
+    }
+
+    private static void addLimbBendSegment(
+            Map<String, BendSegmentPose> out,
+            String segmentName,
+            String parentBone,
+            float defaultHingeDropPx,
+            Matrix4f entityRootWorld,
+            Matrix4f parentModelMat,
+            PlayerBonePose parent
+    ) {
+        float hingeX = parent.bendPivotX();
+        float hingeY = defaultHingeDropPx - parent.bendPivotY();
+        float hingeZ = parent.bendPivotZ();
+        Matrix4f local = buildBendLocalMatrix(parent, hingeX, hingeY, hingeZ);
+        Matrix4f model = new Matrix4f(parentModelMat).mul(local);
+        Matrix4f world = toWorldRightHanded(entityRootWorld, model);
+        Quaternionf bendRot = parent.bendQuaternion();
+        out.put(segmentName, new BendSegmentPose(
+                segmentName, parentBone, new Vector3f(hingeX, hingeY, hingeZ), bendRot, local, model, world
+        ));
+    }
+
+    public static Matrix4f buildBendLocalMatrix(PlayerBonePose bone, float hingePxX, float hingePxY, float hingePxZ) {
+        Matrix4f mat = new Matrix4f();
+        if (bone.hasNonTrivialBendTransform()) {
+            mat.translate(
+                    bone.bendPosX() * PIXEL_TO_BLOCK,
+                    -bone.bendPosY() * PIXEL_TO_BLOCK,
+                    bone.bendPosZ() * PIXEL_TO_BLOCK
+            );
+        }
+        mat.translate(hingePxX * PIXEL_TO_BLOCK, hingePxY * PIXEL_TO_BLOCK, hingePxZ * PIXEL_TO_BLOCK);
+        if (bone.hasNonTrivialBendTransform()) {
+            mat.scale(safeScale(bone.bendScaleX()), safeScale(bone.bendScaleY()), safeScale(bone.bendScaleZ()));
+        }
+        if (Math.abs(bone.bendZ()) > EPSILON) {
+            mat.rotateZ(bone.bendZ());
+        }
+        if (Math.abs(bone.bendY()) > EPSILON) {
+            mat.rotateY(bone.bendY());
+        }
+        float rx = bone.hasBendVectorOverride() ? bone.bendX() : bone.nativeBendX();
+        if (Math.abs(rx) > EPSILON) {
+            mat.rotateX(rx);
+        }
+        return mat;
+    }
+
+    private static void computeHeldItemMatrices(
+            String itemBoneName,
+            boolean isLeft,
+            Matrix4f armModelMat,
+            PlayerBonePose arm,
+            PlayerBonePose item,
+            Matrix4f entityRootWorld,
+            Map<String, Matrix4f> boneModelMatrices,
+            Map<String, Matrix4f> boneWorldMatrices
+    ) {
+        Matrix4f mat = new Matrix4f(armModelMat);
+        if (arm.hasAnyBend()) {
+            float hingeX = arm.bendPivotX();
+            float hingeY = 4.0F - arm.bendPivotY();
+            float hingeZ = arm.bendPivotZ();
+            Matrix4f bendLocal = buildBendLocalMatrix(arm, hingeX, hingeY, hingeZ);
+            bendLocal.translate(-hingeX * PIXEL_TO_BLOCK, -hingeY * PIXEL_TO_BLOCK, -hingeZ * PIXEL_TO_BLOCK);
+            mat.mul(bendLocal);
+        }
+
+        mat.translate(
+                item.posX() * PIXEL_TO_BLOCK,
+                -item.posY() * PIXEL_TO_BLOCK,
+                item.posZ() * PIXEL_TO_BLOCK
+        );
+
+        float negHalfPi = (float) (-Math.PI * 0.5);
+        float pi = (float) Math.PI;
+        mat.rotateX(negHalfPi);
+        mat.rotateY(pi);
+        mat.translate((isLeft ? -1.0F : 1.0F) * PIXEL_TO_BLOCK, 2.0F * PIXEL_TO_BLOCK, -10.0F * PIXEL_TO_BLOCK);
+
+        if (Math.abs(item.rotZ()) > EPSILON) {
+            mat.rotateZ(-item.rotZ());
+        }
+        if (Math.abs(item.rotY()) > EPSILON) {
+            mat.rotateY(-item.rotY());
+        }
+        if (Math.abs(item.rotX()) > EPSILON) {
+            mat.rotateX(-item.rotX());
+        }
+        mat.scale(safeScale(item.scaleX()), safeScale(item.scaleY()), safeScale(item.scaleZ()));
+        mat.rotateY(-pi);
+        mat.rotateX(-negHalfPi);
+
+        boneModelMatrices.put(itemBoneName, mat);
+        boneWorldMatrices.put(itemBoneName, toWorldRightHanded(entityRootWorld, mat));
+    }
+
+    private static Matrix4f toWorldRightHanded(Matrix4f entityRootWorld, Matrix4f modelPartMatrix) {
+        return new Matrix4f(entityRootWorld)
+                .mul(modelPartMatrix)
+                .scale(-1.0F, -1.0F, 1.0F);
+    }
+
+    private static void applyRotationZYX(Matrix4f mat, float rotX, float rotY, float rotZ) {
+        if (Math.abs(rotX) > EPSILON || Math.abs(rotY) > EPSILON || Math.abs(rotZ) > EPSILON) {
+            mat.rotateZYX(rotZ, rotY, rotX);
+        }
+    }
+
+    private static float safeScale(float value) {
+        return Float.isFinite(value) && Math.abs(value) >= EPSILON ? value : 1.0F;
+    }
+}

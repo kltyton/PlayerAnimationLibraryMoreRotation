@@ -12,27 +12,36 @@ import com.kltyton.playeranimationlibrarymorerotation.PalMoreAnimationController
 import com.kltyton.playeranimationlibrarymorerotation.PalMoreAnimationController.SoundKeyframeHandler;
 import com.kltyton.playeranimationlibrarymorerotation.client.compat.PalMoreBendResources;
 import com.kltyton.playeranimationlibrarymorerotation.client.compat.PalMoreEffectTimeline;
+import dev.kosmx.playerAnim.api.layered.IAnimation;
 import dev.kosmx.playerAnim.api.layered.KeyframeAnimationPlayer;
+import dev.kosmx.playerAnim.api.layered.ModifierLayer;
+import dev.kosmx.playerAnim.api.layered.modifier.AbstractFadeModifier;
 import dev.kosmx.playerAnim.core.data.KeyframeAnimation;
 import dev.kosmx.playerAnim.core.impl.event.EventResult;
+import dev.kosmx.playerAnim.core.util.Ease;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
 /**
  * KeyframeAnimationPlayer subclass that dispatches Bedrock/PAL timeline, sound_effects,
- * and particle_effects keyframes to a PalMoreAnimationController.
+ * and particle_effects keyframes to a PalMoreAnimationController, with optional smooth
+ * end-of-clip fade-out support.
  */
 public final class PalMoreKeyframePlayer extends KeyframeAnimationPlayer {
     private final AbstractClientPlayer player;
     private final ResourceLocation animationId;
     private final PalMoreAnimationController controller;
     private final PalMoreEffectTimeline timeline;
+    private final float fadeOutTicks;
+    private final @Nullable ModifierLayer<IAnimation> ownerLayer;
     private int lastEvaluatedTick = -1;
+    private boolean fadeOutTriggered;
 
     public PalMoreKeyframePlayer(
             AbstractClientPlayer player,
@@ -40,11 +49,24 @@ public final class PalMoreKeyframePlayer extends KeyframeAnimationPlayer {
             KeyframeAnimation animation,
             PalMoreAnimationController controller
     ) {
+        this(player, animationId, animation, controller, 0.0F, null);
+    }
+
+    public PalMoreKeyframePlayer(
+            AbstractClientPlayer player,
+            ResourceLocation animationId,
+            KeyframeAnimation animation,
+            PalMoreAnimationController controller,
+            float fadeOutTicks,
+            @Nullable ModifierLayer<IAnimation> ownerLayer
+    ) {
         super(animation);
         this.player = player;
         this.animationId = animationId;
         this.controller = controller;
         this.timeline = PalMoreBendResources.getExtras(animation).effectTimeline();
+        this.fadeOutTicks = Math.max(0.0F, fadeOutTicks);
+        this.ownerLayer = ownerLayer;
     }
 
     @Override
@@ -58,6 +80,21 @@ public final class PalMoreKeyframePlayer extends KeyframeAnimationPlayer {
         super.tick();
         if (isActive() && getCurrentTick() < currentTick) {
             this.lastEvaluatedTick = getCurrentTick() - 1;
+        }
+        if (!this.fadeOutTriggered
+                && this.fadeOutTicks > 0.0F
+                && this.ownerLayer != null
+                && !getData().isInfinite()
+                && isActive()) {
+            int remaining = getData().endTick - getCurrentTick();
+            if (remaining <= Math.ceil(this.fadeOutTicks)) {
+                this.fadeOutTriggered = true;
+                int fadeLen = Math.max(1, Math.round(this.fadeOutTicks));
+                this.ownerLayer.replaceAnimationWithFade(
+                        AbstractFadeModifier.standardFadeIn(fadeLen, Ease.INOUTSINE),
+                        null
+                );
+            }
         }
     }
 

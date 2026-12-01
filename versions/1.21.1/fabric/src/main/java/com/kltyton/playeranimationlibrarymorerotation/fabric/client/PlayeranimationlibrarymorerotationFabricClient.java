@@ -1,5 +1,6 @@
 package com.kltyton.playeranimationlibrarymorerotation.fabric.client;
 
+import com.kltyton.playeranimationlibrarymorerotation.client.PalMoreClientAnimations;
 import com.kltyton.playeranimationlibrarymorerotation.client.compat.PalMoreBendResources;
 import com.kltyton.playeranimationlibrarymorerotation.client.network.PalMoreClientPayloadHandler;
 import com.kltyton.playeranimationlibrarymorerotation.network.payload.PlayerAnimationPayload;
@@ -11,12 +12,15 @@ import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
+
 import java.util.Collection;
 import java.util.List;
 
 public class PlayeranimationlibrarymorerotationFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        PalMoreClientAnimations.initClientServices();
+
         PalMoreBendResources resources = new PalMoreBendResources();
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
             @Override

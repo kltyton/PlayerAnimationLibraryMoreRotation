@@ -1,5 +1,6 @@
 package com.kltyton.playeranimationlibrarymorerotation.neoforge;
 
+import com.kltyton.playeranimationlibrarymorerotation.client.PalMoreClientAnimations;
 import com.kltyton.playeranimationlibrarymorerotation.client.compat.PalMoreBendResources;
 import com.kltyton.playeranimationlibrarymorerotation.client.network.PalMoreClientPayloadHandler;
 import com.kltyton.playeranimationlibrarymorerotation.network.payload.PlayerAnimationPayload;
@@ -12,6 +13,7 @@ public final class PlayeranimationlibrarymorerotationNeoForgeClient {
     }
 
     public static void register(IEventBus eventBus) {
+        PalMoreClientAnimations.initClientServices();
         eventBus.addListener(PlayeranimationlibrarymorerotationNeoForgeClient::addClientReloadListeners);
     }
 

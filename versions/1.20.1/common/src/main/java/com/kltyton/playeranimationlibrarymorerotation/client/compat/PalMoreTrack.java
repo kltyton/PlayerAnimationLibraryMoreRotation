@@ -16,7 +16,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Timestamp-sorted keyframe track evaluator for Bedrock/PAL JSON bend and scale channels.
+ * Timestamp-sorted keyframe track evaluator for Bedrock/PAL JSON bend, pivot, and scale channels,
+ * including dynamic Molang expression evaluation on Minecraft 1.20.1 (P03 / P11 / C13).
  */
 public final class PalMoreTrack {
     private static final float TICKS_PER_SECOND = 20.0F;
@@ -44,7 +45,28 @@ public final class PalMoreTrack {
         STEP
     }
 
-    public record ScalarKeyframe(float tick, float value, InterpMode mode, Ease ease) {
+    public record ScalarKeyframe(
+            float tick,
+            float value,
+            @Nullable PalMoreMolang.Expr dynamicExpr,
+            boolean isAngle,
+            InterpMode mode,
+            Ease ease
+    ) {
+        public ScalarKeyframe(float tick, float value, InterpMode mode, Ease ease) {
+            this(tick, value, null, false, mode, ease);
+        }
+
+        public float evalAtTick(float sampleTick) {
+            if (this.dynamicExpr == null) {
+                return this.value;
+            }
+            float raw = this.dynamicExpr.eval(sampleTick / TICKS_PER_SECOND);
+            if (!Float.isFinite(raw)) {
+                return this.value;
+            }
+            return this.isAngle ? (float) Math.toRadians(raw) : raw;
+        }
     }
 
     public record ScalarTrack(List<ScalarKeyframe> frames) {
@@ -59,18 +81,18 @@ public final class PalMoreTrack {
                 return defaultValue;
             }
             if (this.frames.size() == 1) {
-                return this.frames.get(0).value();
+                return this.frames.get(0).evalAtTick(tick);
             }
 
             ScalarKeyframe first = this.frames.get(0);
             if (tick <= first.tick()) {
-                return first.value();
+                return first.evalAtTick(tick);
             }
 
             int lastIndex = this.frames.size() - 1;
             ScalarKeyframe last = this.frames.get(lastIndex);
             if (tick >= last.tick()) {
-                return last.value();
+                return last.evalAtTick(tick);
             }
 
             int segIndex = 0;
@@ -85,15 +107,17 @@ public final class PalMoreTrack {
             ScalarKeyframe next = this.frames.get(segIndex + 1);
             float span = next.tick() - prev.tick();
             if (span <= 1.0E-5F) {
-                return next.value();
+                return next.evalAtTick(tick);
             }
 
             float rawT = (tick - prev.tick()) / span;
+            float prevVal = prev.evalAtTick(tick);
+            float nextVal = next.evalAtTick(tick);
             if (rawT <= 0.0F) {
-                return prev.value();
+                return prevVal;
             }
             if (rawT >= 1.0F) {
-                return next.value();
+                return nextVal;
             }
 
             InterpMode mode = prev.mode() == InterpMode.CATMULLROM || next.mode() == InterpMode.CATMULLROM
@@ -101,18 +125,16 @@ public final class PalMoreTrack {
                     : next.mode();
 
             if (mode == InterpMode.STEP) {
-                return prev.value();
+                return prevVal;
             }
             if (mode == InterpMode.CATMULLROM) {
-                float p0 = segIndex > 0 ? this.frames.get(segIndex - 1).value() : prev.value();
-                float p1 = prev.value();
-                float p2 = next.value();
-                float p3 = segIndex + 2 <= lastIndex ? this.frames.get(segIndex + 2).value() : next.value();
-                return catmullRom(p0, p1, p2, p3, rawT);
+                float p0 = segIndex > 0 ? this.frames.get(segIndex - 1).evalAtTick(tick) : prevVal;
+                float p3 = segIndex + 2 <= lastIndex ? this.frames.get(segIndex + 2).evalAtTick(tick) : nextVal;
+                return catmullRom(p0, prevVal, nextVal, p3, rawT);
             }
 
             float eased = next.ease().invoke(rawT);
-            return prev.value() + (next.value() - prev.value()) * eased;
+            return prevVal + (nextVal - prevVal) * eased;
         }
     }
 
@@ -130,6 +152,9 @@ public final class PalMoreTrack {
                     this.z.sample(tick, defaultValue)
             );
         }
+    }
+
+    private record ParsedScalar(float constantValue, @Nullable PalMoreMolang.Expr dynamicExpr) {
     }
 
     private record TimedEntry(float seconds, int order, JsonElement element) {
@@ -175,18 +200,21 @@ public final class PalMoreTrack {
             InterpMode defaultMode = parseInterpMode(obj, null, InterpMode.EASE);
             Ease defaultEase = parseEase(obj, null, Ease.LINEAR);
 
-            Float vx = parseAxisValue(vector, 0, kind);
-            Float vy = parseAxisValue(vector, 1, kind);
-            Float vz = parseAxisValue(vector, 2, kind);
+            ParsedScalar vx = parseAxisScalar(vector, 0, kind);
+            ParsedScalar vy = parseAxisScalar(vector, 1, kind);
+            ParsedScalar vz = parseAxisScalar(vector, 2, kind);
 
             if (vx != null) {
-                xFrames.add(new ScalarKeyframe(tick, vx, parseInterpMode(obj, "X", defaultMode), parseEase(obj, "X", defaultEase)));
+                xFrames.add(new ScalarKeyframe(tick, vx.constantValue(), vx.dynamicExpr(), kind.isAngle,
+                        parseInterpMode(obj, "X", defaultMode), parseEase(obj, "X", defaultEase)));
             }
             if (vy != null) {
-                yFrames.add(new ScalarKeyframe(tick, vy, parseInterpMode(obj, "Y", defaultMode), parseEase(obj, "Y", defaultEase)));
+                yFrames.add(new ScalarKeyframe(tick, vy.constantValue(), vy.dynamicExpr(), kind.isAngle,
+                        parseInterpMode(obj, "Y", defaultMode), parseEase(obj, "Y", defaultEase)));
             }
             if (vz != null) {
-                zFrames.add(new ScalarKeyframe(tick, vz, parseInterpMode(obj, "Z", defaultMode), parseEase(obj, "Z", defaultEase)));
+                zFrames.add(new ScalarKeyframe(tick, vz.constantValue(), vz.dynamicExpr(), kind.isAngle,
+                        parseInterpMode(obj, "Z", defaultMode), parseEase(obj, "Z", defaultEase)));
             }
         }
 
@@ -201,11 +229,9 @@ public final class PalMoreTrack {
         if (element.isJsonPrimitive()) {
             return List.of(new TimedEntry(0.0F, 0, scalarVector(element, kind, false)));
         }
-
         if (element.isJsonArray()) {
             return List.of(new TimedEntry(0.0F, 0, element.getAsJsonArray()));
         }
-
         if (!element.isJsonObject()) {
             throw new JsonParseException("Invalid keyframe container: " + element);
         }
@@ -338,19 +364,19 @@ public final class PalMoreTrack {
         return array;
     }
 
-    private static @Nullable Float parseAxisValue(JsonArray vector, int index, ChannelKind kind) {
+    private static @Nullable ParsedScalar parseAxisScalar(JsonArray vector, int index, ChannelKind kind) {
         if (index >= vector.size()) {
-            return kind.defaultValue;
+            return new ParsedScalar(kind.defaultValue, null);
         }
         JsonElement element = vector.get(index);
         if (element == null || element.isJsonNull()) {
-            return kind.defaultValue;
+            return new ParsedScalar(kind.defaultValue, null);
         }
 
         if (element.isJsonPrimitive()) {
             if (element.getAsJsonPrimitive().isNumber()) {
                 float val = element.getAsFloat();
-                return kind.isAngle ? (float) Math.toRadians(val) : val;
+                return new ParsedScalar(kind.isAngle ? (float) Math.toRadians(val) : val, null);
             }
             if (element.getAsJsonPrimitive().isString()) {
                 String raw = element.getAsString().trim();
@@ -359,18 +385,21 @@ public final class PalMoreTrack {
                 }
                 Float parsed = tryParseFloat(raw);
                 if (parsed != null) {
-                    return kind.isAngle ? (float) Math.toRadians(parsed) : parsed;
+                    return new ParsedScalar(kind.isAngle ? (float) Math.toRadians(parsed) : parsed, null);
+                }
+                PalMoreMolang.Expr expr = PalMoreMolang.compile(raw);
+                if (expr != null) {
+                    return new ParsedScalar(kind.defaultValue, expr);
                 }
             }
         }
-        return kind.defaultValue;
+        return new ParsedScalar(kind.defaultValue, null);
     }
 
     private static InterpMode parseInterpMode(@Nullable JsonObject obj, @Nullable String axisSuffix, InterpMode fallback) {
         if (obj == null) {
             return fallback;
         }
-
         String easingName = getStringMember(obj, axisSuffix != null ? "easing" + axisSuffix : "easing");
         if (easingName == null && axisSuffix == null) {
             easingName = getStringMember(obj, "lerp_mode");
@@ -378,7 +407,6 @@ public final class PalMoreTrack {
         if (easingName == null) {
             return fallback;
         }
-
         String normalized = easingName.trim().toLowerCase(Locale.ROOT);
         if ("catmullrom".equals(normalized) || "catmull_rom".equals(normalized)) {
             return InterpMode.CATMULLROM;
@@ -393,7 +421,6 @@ public final class PalMoreTrack {
         if (obj == null) {
             return fallback;
         }
-
         String easingName = getStringMember(obj, axisSuffix != null ? "easing" + axisSuffix : "easing");
         if (easingName == null && axisSuffix == null) {
             easingName = getStringMember(obj, "lerp_mode");
@@ -401,7 +428,6 @@ public final class PalMoreTrack {
         if (easingName == null) {
             return fallback;
         }
-
         String normalized = easingName.trim().toLowerCase(Locale.ROOT);
         if ("linear".equals(normalized) || "catmullrom".equals(normalized) || "catmull_rom".equals(normalized)) {
             return Ease.LINEAR;
@@ -409,7 +435,6 @@ public final class PalMoreTrack {
         if ("step".equals(normalized) || "constant".equals(normalized)) {
             return Ease.CONSTANT;
         }
-
         Ease parsed = Easing.easeFromString(easingName);
         return parsed != null ? parsed : fallback;
     }

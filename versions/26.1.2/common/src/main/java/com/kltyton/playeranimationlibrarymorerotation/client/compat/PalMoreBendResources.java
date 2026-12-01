@@ -165,15 +165,19 @@ public final class PalMoreBendResources implements ResourceManagerReloadListener
                     : new KeyframeStack();
             JsonElement positionElement = getBendTransformElement(bendElement, "position");
             JsonElement scaleElement = getBendTransformElement(bendElement, "scale");
+            JsonElement pivotElement = getBendTransformElement(bendElement, "pivot");
             KeyframeStack position = positionElement != null
                     ? buildKeyframeStack(getKeyframes(positionElement, TransformType.POSITION), TransformType.POSITION)
                     : new KeyframeStack();
             KeyframeStack scale = scaleElement != null
                     ? buildKeyframeStack(getKeyframes(scaleElement, TransformType.SCALE), TransformType.SCALE)
                     : new KeyframeStack();
+            KeyframeStack pivot = pivotElement != null
+                    ? buildKeyframeStack(getKeyframes(pivotElement, TransformType.POSITION), TransformType.POSITION)
+                    : new KeyframeStack();
 
-            if (bend.hasKeyframes() || position.hasKeyframes() || scale.hasKeyframes()) {
-                tracks.put(boneName, new BendPartTracks(bend, position, scale));
+            if (bend.hasKeyframes() || position.hasKeyframes() || scale.hasKeyframes() || pivot.hasKeyframes()) {
+                tracks.put(boneName, new BendPartTracks(bend, position, scale, pivot));
             }
         }
 
@@ -193,7 +197,7 @@ public final class PalMoreBendResources implements ResourceManagerReloadListener
         }
 
         JsonObject obj = element.getAsJsonObject();
-        return obj.has("rotation") || obj.has("position") || obj.has("scale");
+        return obj.has("rotation") || obj.has("position") || obj.has("scale") || obj.has("pivot");
     }
 
     private static @Nullable JsonElement getBendRotationElement(@Nullable JsonElement bendElement) {
@@ -515,7 +519,18 @@ public final class PalMoreBendResources implements ResourceManagerReloadListener
         }
     }
 
-    public record BendPartTracks(KeyframeStack bend, KeyframeStack position, KeyframeStack scale) {
+    public static Map<String, BendPartTracks> parseAnimationBendPartTracksForTest(JsonObject animationObj) {
+        return loadAnimationBendPartTracks(animationObj);
+    }
+
+    public static Map<String, KeyframeStack> parseAnimationBendTracksForTest(JsonObject animationObj) {
+        return loadAnimationBendTracks(animationObj);
+    }
+
+    public record BendPartTracks(KeyframeStack bend, KeyframeStack position, KeyframeStack scale, KeyframeStack pivot) {
+        public BendPartTracks(KeyframeStack bend, KeyframeStack position, KeyframeStack scale) {
+            this(bend, position, scale, new KeyframeStack());
+        }
     }
 
 }

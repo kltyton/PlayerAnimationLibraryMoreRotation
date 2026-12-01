@@ -12,6 +12,8 @@ import net.minecraft.server.packs.PackType;
 public class PlayeranimationlibrarymorerotationFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        com.kltyton.playeranimationlibrarymorerotation.client.PalMoreClientAnimations.initClientServices();
+
         ResourceLoader loader = ResourceLoader.get(PackType.CLIENT_RESOURCES);
         loader.registerReloadListener(PalMoreBendResources.KEY, new PalMoreBendResources());
         loader.addListenerOrdering(PlayerAnimResources.KEY, PalMoreBendResources.KEY);

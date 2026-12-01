@@ -2,9 +2,15 @@ package com.kltyton.playeranimationlibrarymorerotation.client;
 
 import com.kltyton.playeranimationlibrarymorerotation.PalMoreAnimationController;
 import com.kltyton.playeranimationlibrarymorerotation.PalMoreFirstPersonOptions;
+import com.kltyton.playeranimationlibrarymorerotation.PalMorePlayOptions;
+import com.kltyton.playeranimationlibrarymorerotation.client.blend.PalMorePlaybackTracker;
+import com.kltyton.playeranimationlibrarymorerotation.client.compat.PalMoreEquipmentSync;
+import com.kltyton.playeranimationlibrarymorerotation.client.pose.PlayerPoseCache;
 import com.zigythebird.playeranim.PlayerAnimLibMod;
+import com.zigythebird.playeranim.animation.PlayerAnimResources;
 import com.zigythebird.playeranim.animation.PlayerAnimationController;
 import com.zigythebird.playeranim.api.PlayerAnimationAccess;
+import com.zigythebird.playeranimcore.animation.Animation;
 import com.zigythebird.playeranimcore.animation.layered.IAnimation;
 import com.zigythebird.playeranimcore.api.firstPerson.FirstPersonConfiguration;
 import com.zigythebird.playeranimcore.api.firstPerson.FirstPersonMode;
@@ -18,16 +24,24 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Client-side API for directly operating PAL's default player animation controller.
+ * Client-side API for directly operating PAL's default player animation controller
+ * with built-in fade-in/fade-out transitions, left/right mirroring, and first-person options.
  */
 public final class PalMoreClientAnimations {
     private static final Map<Identifier, PalMoreAnimationController> CONTROLLERS = new ConcurrentHashMap<>();
 
     static {
         registerController(PalMoreAnimationController.DEFAULT);
+        initClientServices();
     }
 
     private PalMoreClientAnimations() {
+    }
+
+    /** Registers client-side pose cache and armor compat delegates into common zero-dep APIs. */
+    public static void initClientServices() {
+        PlayerPoseCache.install();
+        PalMoreEquipmentSync.installArmorCompat();
     }
 
     public static PalMoreAnimationController registerController(PalMoreAnimationController controller) {
@@ -42,11 +56,37 @@ public final class PalMoreClientAnimations {
     }
 
     public static boolean playLocal(Avatar avatar, Identifier animationId) {
-        return playLocal(avatar, animationId, PalMoreFirstPersonOptions.DISABLED);
+        return playLocal(avatar, animationId, PalMorePlayOptions.DEFAULT);
     }
 
     public static boolean playLocal(Avatar avatar, Identifier animationId, PalMoreFirstPersonOptions firstPersonOptions) {
-        return playLocalInternal(avatar, animationId, firstPersonOptions, PalMoreAnimationController.DEFAULT);
+        PalMorePlayOptions options = new PalMorePlayOptions(
+                0.0F,
+                0.0F,
+                false,
+                firstPersonOptions == null ? PalMoreFirstPersonOptions.DISABLED : firstPersonOptions,
+                true
+        );
+        return playLocalInternal(avatar, animationId, options, PalMoreAnimationController.DEFAULT);
+    }
+
+    public static boolean playLocal(Avatar avatar, Identifier animationId, PalMorePlayOptions options) {
+        return playLocalInternal(avatar, animationId, options, PalMoreAnimationController.DEFAULT);
+    }
+
+    public static boolean playLocal(
+            Avatar avatar,
+            Identifier animationId,
+            float fadeInTicks,
+            float fadeOutTicks,
+            boolean mirrored
+    ) {
+        return playLocalInternal(
+                avatar,
+                animationId,
+                PalMorePlayOptions.of(fadeInTicks, fadeOutTicks, mirrored),
+                PalMoreAnimationController.DEFAULT
+        );
     }
 
     public static PalMoreAnimationController playLocal(
@@ -54,13 +94,45 @@ public final class PalMoreClientAnimations {
             Identifier animationId,
             PalMoreAnimationController controller
     ) {
-        playLocalInternal(avatar, animationId, PalMoreFirstPersonOptions.DISABLED, controller);
+        playLocalInternal(avatar, animationId, PalMorePlayOptions.DEFAULT, controller);
         return controller;
+    }
+
+    public static PalMoreAnimationController playLocal(
+            Avatar avatar,
+            Identifier animationId,
+            PalMoreAnimationController controller,
+            PalMorePlayOptions options
+    ) {
+        playLocalInternal(avatar, animationId, options, controller);
+        return controller;
+    }
+
+    public static PalMoreAnimationController playLocal(
+            Avatar avatar,
+            Identifier animationId,
+            PalMoreAnimationController controller,
+            float fadeInTicks,
+            float fadeOutTicks,
+            boolean mirrored
+    ) {
+        return playLocal(avatar, animationId, controller, PalMorePlayOptions.of(fadeInTicks, fadeOutTicks, mirrored));
     }
 
     public static PalMoreAnimationController playLocal(Avatar avatar, Identifier animationId, Identifier controllerId) {
         PalMoreAnimationController controller = getRegisteredController(controllerId);
-        playLocalInternal(avatar, animationId, PalMoreFirstPersonOptions.DISABLED, controller);
+        playLocalInternal(avatar, animationId, PalMorePlayOptions.DEFAULT, controller);
+        return controller;
+    }
+
+    public static PalMoreAnimationController playLocal(
+            Avatar avatar,
+            Identifier animationId,
+            Identifier controllerId,
+            PalMorePlayOptions options
+    ) {
+        PalMoreAnimationController controller = getRegisteredController(controllerId);
+        playLocalInternal(avatar, animationId, options, controller);
         return controller;
     }
 
@@ -70,14 +142,25 @@ public final class PalMoreClientAnimations {
             PalMoreFirstPersonOptions firstPersonOptions,
             PalMoreAnimationController controller
     ) {
-        playLocalInternal(avatar, animationId, firstPersonOptions, controller);
+        PalMorePlayOptions options = new PalMorePlayOptions(
+                0.0F,
+                0.0F,
+                false,
+                firstPersonOptions == null ? PalMoreFirstPersonOptions.DISABLED : firstPersonOptions,
+                true
+        );
+        playLocalInternal(avatar, animationId, options, controller);
         return controller;
+    }
+
+    public static boolean isMirrored(@Nullable Avatar avatar) {
+        return PalMorePlaybackTracker.isMirrored(avatar);
     }
 
     private static boolean playLocalInternal(
             Avatar avatar,
             Identifier animationId,
-            @Nullable PalMoreFirstPersonOptions firstPersonOptions,
+            @Nullable PalMorePlayOptions options,
             PalMoreAnimationController playbackController
     ) {
         Objects.requireNonNull(avatar, "avatar");
@@ -89,12 +172,23 @@ public final class PalMoreClientAnimations {
             return false;
         }
 
+        PalMorePlayOptions resolved = options == null ? PalMorePlayOptions.DEFAULT : options;
+        Animation clip = PlayerAnimResources.getAnimation(animationId);
+
         applyPlaybackController(controller, playbackController);
-        applyFirstPersonOptions(controller, firstPersonOptions);
-        return controller.triggerAnimation(animationId);
+        applyFirstPersonOptions(controller, resolved.firstPersonOptions());
+        boolean triggered = controller.triggerAnimation(animationId);
+        if (triggered) {
+            PalMorePlaybackTracker.attach(avatar, controller, clip, resolved);
+        }
+        return triggered;
     }
 
     public static boolean stopLocal(Avatar avatar) {
+        return stopLocal(avatar, 0.0F);
+    }
+
+    public static boolean stopLocal(Avatar avatar, float fadeOutTicks) {
         Objects.requireNonNull(avatar, "avatar");
 
         PlayerAnimationController controller = getController(avatar);
@@ -102,6 +196,7 @@ public final class PalMoreClientAnimations {
             return false;
         }
 
+        PalMorePlaybackTracker.stop(avatar, controller, fadeOutTicks);
         controller.setFirstPersonMode(FirstPersonMode.NONE);
         boolean stoppedTriggeredAnimation = controller.stopTriggeredAnimation();
         controller.stop();

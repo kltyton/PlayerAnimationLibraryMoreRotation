@@ -1,5 +1,8 @@
 package com.kltyton.playeranimationlibrarymorerotation.client.compat;
 
+import com.kltyton.playeranimationlibrarymorerotation.api.diagnostics.PalMoreDiagnostics;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.PlayerBonePose;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.QuaternionTransform;
 import com.kltyton.playeranimationlibrarymorerotation.compat.PalMoreBendHolder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -16,15 +19,32 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Function;
 
+/**
+ * Applies PALMore 3-axis bend, bend-local position/scale, dynamic bend pivot (P11),
+ * continuous bend mesh smoothing (P12), and tracks inverted-winding state for deformed
+ * normal correction (P13) on BendableCuboids model parts and held items.
+ */
 public final class PalMoreBendableCuboids {
     private static final float EPSILON = 1.0E-5F;
     private static final Map<ModelPart, BendVectorState> LAST_VECTOR_BEND = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<BendableCuboid, Boolean> INVERTED_WINDING = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final ThreadLocal<Boolean> CURRENT_COMPILE_INVERTED = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private PalMoreBendableCuboids() {
     }
 
     public static void applyVectorBend(ModelPart part, PalMoreBendHolder bend) {
-        BendVectorState state = BendVectorState.from(bend);
+        applyVectorBendState(part, BendVectorState.from(bend));
+    }
+
+    public static void applyVectorBend(ModelPart part, PlayerBonePose bonePose) {
+        if (part == null || bonePose == null) {
+            return;
+        }
+        applyVectorBendState(part, BendVectorState.from(bonePose));
+    }
+
+    private static void applyVectorBendState(ModelPart part, BendVectorState state) {
         boolean hasExtendedBend = hasExtendedBend(state);
         BendVectorState previous = LAST_VECTOR_BEND.get(part);
 
@@ -54,6 +74,23 @@ public final class PalMoreBendableCuboids {
         }
 
         LAST_VECTOR_BEND.put(part, state);
+        PalMoreDiagnostics.recordExtendedBendApplication();
+    }
+
+    public static boolean hasInvertedWinding(BendableCuboid cuboid) {
+        return Boolean.TRUE.equals(INVERTED_WINDING.get(cuboid));
+    }
+
+    public static void enterCuboidCompile(BendableCuboid cuboid) {
+        CURRENT_COMPILE_INVERTED.set(hasInvertedWinding(cuboid));
+    }
+
+    public static void exitCuboidCompile() {
+        CURRENT_COMPILE_INVERTED.remove();
+    }
+
+    public static boolean isCurrentCompileInvertedWinding() {
+        return Boolean.TRUE.equals(CURRENT_COMPILE_INVERTED.get());
     }
 
     private static int resetNativeBend(BendableModelPart part, float bendX) {
@@ -64,6 +101,9 @@ public final class PalMoreBendableCuboids {
                 break;
             }
             applyNativeBendDirect(cube, bendX);
+            if (cube instanceof BendableCuboid cuboid) {
+                INVERTED_WINDING.remove(cuboid);
+            }
             count++;
         }
         return count;
@@ -88,15 +128,40 @@ public final class PalMoreBendableCuboids {
             return;
         }
 
-        Function<Vector3f, Vector3f> nativeBend = BendUtil.getBend(cube, state.bendX());
-        float pivotX = cube.getBendX();
-        float pivotY = cube.getBendY();
-        float pivotZ = cube.getBendZ();
+        boolean customPivot = hasPivot(state);
+        float pivotX = cube.getBendX() + (customPivot ? state.pivotX() : 0.0F);
+        float pivotY = cube.getBendY() + (customPivot ? -state.pivotY() : 0.0F);
+        float pivotZ = cube.getBendZ() + (customPivot ? state.pivotZ() : 0.0F);
         float height = Math.max(EPSILON, cube.bendHeight());
+        float totalBendMagnitude = (float) Math.sqrt(
+                state.bendX() * state.bendX()
+                        + state.bendY() * state.bendY()
+                        + state.bendZ() * state.bendZ()
+        );
+
+        Function<Vector3f, Vector3f> nativeBend = customPivot ? null : BendUtil.getBend(cube, state.bendX());
+        boolean negativeScaleDet = hasTransform(state) && (state.scaleX() * state.scaleY() * state.scaleZ() < 0.0F);
+        if (negativeScaleDet) {
+            INVERTED_WINDING.put(cuboid, Boolean.TRUE);
+        } else {
+            INVERTED_WINDING.remove(cuboid);
+        }
 
         cuboid.iteratePositions(original -> {
-            Vector3f vector = nativeBend.apply(original);
-            float factor = bendSegmentFactor(cube, original.y, pivotY, height);
+            float linearFactor = bendSegmentFactor(cube, original.y, pivotY, height);
+            float factor = QuaternionTransform.smoothBendFactor(linearFactor, totalBendMagnitude);
+
+            Vector3f vector;
+            if (nativeBend != null) {
+                vector = nativeBend.apply(original);
+            } else {
+                vector = new Vector3f(original);
+                if (!isZero(state.bendX())) {
+                    float dirSign = cube.getBendDirection() == Direction.DOWN ? -1.0F : 1.0F;
+                    rotateX(vector, pivotX, pivotY, pivotZ, state.bendX() * factor * dirSign);
+                }
+            }
+
             if (hasTransform(state)) {
                 applyBendOnlyTransform(vector, factor, pivotX, pivotY, pivotZ, state);
             }
@@ -118,43 +183,95 @@ public final class PalMoreBendableCuboids {
     }
 
     public static void applyArmItemBend(PoseStack poseStack, PalMoreBendHolder bend) {
-        float bendX = bend.palMore$getBendX();
-        boolean hasBendY = !isZero(bend.palMore$getBendY());
-        boolean hasBendZ = !isZero(bend.palMore$getBendZ());
-        boolean hasTransform = hasBendTransform(bend);
-        if (!hasBendY && !hasBendZ && !hasTransform) {
+        applyArmItemBendState(poseStack, BendVectorState.from(bend));
+    }
+
+    public static void applyArmItemBend(PoseStack poseStack, PlayerBonePose armBone) {
+        if (armBone == null) {
+            return;
+        }
+        applyArmItemBendState(poseStack, BendVectorState.from(armBone));
+    }
+
+    private static void applyArmItemBendState(PoseStack poseStack, BendVectorState state) {
+        float bendX = state.bendX();
+        boolean hasBendY = !isZero(state.bendY());
+        boolean hasBendZ = !isZero(state.bendZ());
+        boolean hasTransform = hasTransform(state);
+        boolean hasPivot = hasPivot(state);
+        if (!hasBendY && !hasBendZ && !hasTransform && !hasPivot) {
             return;
         }
 
-        float pivotY = 0.25F;
+        float nativePivotY = 0.25F;
         if (!isZero(bendX)) {
-            poseStack.translate(0.0F, pivotY, 0.0F);
+            poseStack.translate(0.0F, nativePivotY, 0.0F);
             poseStack.rotate(Axis.XP, -bendX);
-            poseStack.translate(0.0F, -pivotY, 0.0F);
+            poseStack.translate(0.0F, -nativePivotY, 0.0F);
         }
 
         if (hasTransform) {
             poseStack.translate(
-                    bend.palMore$getBendPositionX() / 16.0F,
-                    -bend.palMore$getBendPositionY() / 16.0F,
-                    bend.palMore$getBendPositionZ() / 16.0F
+                    state.positionX() / 16.0F,
+                    -state.positionY() / 16.0F,
+                    state.positionZ() / 16.0F
             );
         }
 
-        poseStack.translate(0.0F, pivotY, 0.0F);
+        float pivotX = hasPivot ? state.pivotX() / 16.0F : 0.0F;
+        float pivotY = nativePivotY + (hasPivot ? -state.pivotY() / 16.0F : 0.0F);
+        float pivotZ = hasPivot ? state.pivotZ() / 16.0F : 0.0F;
+
+        poseStack.translate(pivotX, pivotY, pivotZ);
         if (hasTransform) {
-            poseStack.scale(bend.palMore$getBendScaleX(), bend.palMore$getBendScaleY(), bend.palMore$getBendScaleZ());
+            poseStack.scale(state.scaleX(), state.scaleY(), state.scaleZ());
         }
         if (hasBendZ) {
-            poseStack.rotate(Axis.ZP, bend.palMore$getBendZ());
+            poseStack.rotate(Axis.ZP, state.bendZ());
         }
         if (hasBendY) {
-            poseStack.rotate(Axis.YP, bend.palMore$getBendY());
+            poseStack.rotate(Axis.YP, state.bendY());
         }
         if (!isZero(bendX)) {
             poseStack.rotate(Axis.XP, bendX);
         }
-        poseStack.translate(0.0F, -pivotY, 0.0F);
+        poseStack.translate(-pivotX, -pivotY, -pivotZ);
+    }
+
+    /** Pure-math helper exposed for JUnit P11/P12 deformation tests. */
+    public static Vector3f deformPointForTest(
+            Vector3f original,
+            Direction bendDirection,
+            float pivotX, float pivotY, float pivotZ,
+            float height,
+            float bendX, float bendY, float bendZ,
+            float posX, float posY, float posZ,
+            float scaleX, float scaleY, float scaleZ
+    ) {
+        float halfHeight = Math.max(EPSILON, height * 0.5F);
+        float linearFactor = bendDirection == Direction.DOWN
+                ? Math.clamp((pivotY - original.y) / halfHeight, 0.0F, 1.0F)
+                : Math.clamp((original.y - pivotY) / halfHeight, 0.0F, 1.0F);
+        float magnitude = (float) Math.sqrt(bendX * bendX + bendY * bendY + bendZ * bendZ);
+        float factor = QuaternionTransform.smoothBendFactor(linearFactor, magnitude);
+        Vector3f vector = new Vector3f(original);
+        if (!isZero(bendX)) {
+            float dirSign = bendDirection == Direction.DOWN ? -1.0F : 1.0F;
+            rotateX(vector, pivotX, pivotY, pivotZ, bendX * factor * dirSign);
+        }
+        float sx = lerp(1.0F, scaleX, factor);
+        float sy = lerp(1.0F, scaleY, factor);
+        float sz = lerp(1.0F, scaleZ, factor);
+        vector.x = pivotX + (vector.x - pivotX) * sx + posX * factor;
+        vector.y = pivotY + (vector.y - pivotY) * sy - posY * factor;
+        vector.z = pivotZ + (vector.z - pivotZ) * sz + posZ * factor;
+        if (!isZero(bendZ)) {
+            rotateZ(vector, pivotX, pivotY, pivotZ, bendZ * factor);
+        }
+        if (!isZero(bendY)) {
+            rotateY(vector, pivotX, pivotY, pivotZ, bendY * factor);
+        }
+        return vector;
     }
 
     private static void applyNativeBendDirect(BendableCube cube, float bendX) {
@@ -183,12 +300,8 @@ public final class PalMoreBendableCuboids {
         vector.z = pivotZ + (vector.z - pivotZ) * scaleZ + state.positionZ() * factor;
     }
 
-    private static boolean hasBendTransform(PalMoreBendHolder bend) {
-        return hasTransform(BendVectorState.from(bend));
-    }
-
     private static boolean hasExtendedBend(BendVectorState state) {
-        return !isZero(state.bendY()) || !isZero(state.bendZ()) || hasTransform(state);
+        return !isZero(state.bendY()) || !isZero(state.bendZ()) || hasTransform(state) || hasPivot(state);
     }
 
     private static boolean hasTransform(BendVectorState state) {
@@ -201,8 +314,24 @@ public final class PalMoreBendableCuboids {
                 || !isZero(state.scaleZ() - 1.0F));
     }
 
+    private static boolean hasPivot(BendVectorState state) {
+        return state.pivotOverride()
+                && (!isZero(state.pivotX())
+                || !isZero(state.pivotY())
+                || !isZero(state.pivotZ()));
+    }
+
     private static float lerp(float start, float end, float delta) {
         return start + (end - start) * delta;
+    }
+
+    private static void rotateX(Vector3f vector, float pivotX, float pivotY, float pivotZ, float angle) {
+        float y = vector.y - pivotY;
+        float z = vector.z - pivotZ;
+        float sin = (float) Math.sin(angle);
+        float cos = (float) Math.cos(angle);
+        vector.y = pivotY + y * cos - z * sin;
+        vector.z = pivotZ + y * sin + z * cos;
     }
 
     private static void rotateY(Vector3f vector, float pivotX, float pivotY, float pivotZ, float angle) {
@@ -237,7 +366,11 @@ public final class PalMoreBendableCuboids {
             float scaleX,
             float scaleY,
             float scaleZ,
-            boolean transformOverride
+            boolean transformOverride,
+            float pivotX,
+            float pivotY,
+            float pivotZ,
+            boolean pivotOverride
     ) {
         static BendVectorState from(PalMoreBendHolder bend) {
             return new BendVectorState(
@@ -250,7 +383,30 @@ public final class PalMoreBendableCuboids {
                     bend.palMore$getBendScaleX(),
                     bend.palMore$getBendScaleY(),
                     bend.palMore$getBendScaleZ(),
-                    bend.palMore$hasBendTransformOverride()
+                    bend.palMore$hasBendTransformOverride(),
+                    bend.palMore$getBendPivotX(),
+                    bend.palMore$getBendPivotY(),
+                    bend.palMore$getBendPivotZ(),
+                    bend.palMore$hasBendPivotOverride()
+            );
+        }
+
+        static BendVectorState from(PlayerBonePose bone) {
+            return new BendVectorState(
+                    bone.hasBendVectorOverride() ? bone.bendX() : bone.nativeBendX(),
+                    bone.bendY(),
+                    bone.bendZ(),
+                    bone.bendPosX(),
+                    bone.bendPosY(),
+                    bone.bendPosZ(),
+                    bone.bendScaleX(),
+                    bone.bendScaleY(),
+                    bone.bendScaleZ(),
+                    bone.hasBendTransformOverride(),
+                    bone.bendPivotX(),
+                    bone.bendPivotY(),
+                    bone.bendPivotZ(),
+                    bone.hasBendPivotOverride()
             );
         }
     }

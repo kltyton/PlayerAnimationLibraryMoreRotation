@@ -9,10 +9,18 @@
     "AnimationControllerBendVectorMixin",
     "AnimationLoaderKeyframeSortMixin",
     "AvatarAnimManagerBendVectorResetMixin",
+    "AvatarRenderStatePoseMixin",
+    "AvatarRendererBendClearMixin",
+    "AvatarRendererPoseExtractMixin",
+    "BendableCuboidCompileMixin",
+    "BendableCuboidNormalMixin",
+    "CapeLayerBendMixin",
+    "HumanoidArmorPoseSyncMixin",
     "ItemInHandLayerBendVectorMixin",
     "PlayerAnimBoneBendVectorMixin",
+    "PlayerItemRotationFixMixin",
     "PlayerModelBendVectorMixin",
-    "PlayerItemRotationFixMixin"
+    "WingsLayerBendMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -1,6 +1,9 @@
 package com.kltyton.playeranimationlibrarymorerotation.mixin;
 
 import com.bawnorton.mixinsquared.TargetHandler;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.PlayerBonePose;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.PlayerPoseAccess;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.PlayerPoseSnapshot;
 import com.kltyton.playeranimationlibrarymorerotation.client.compat.PalMoreBendableCuboids;
 import com.kltyton.playeranimationlibrarymorerotation.compat.PalMoreBendHolder;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -13,6 +16,7 @@ import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,10 +24,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Extends bendable-cuboids' held-item X-bend compatibility so arm-held items
- * also inherit PALMore bend Y/Z rotation plus bend-only position/scale at the
- * same matrix point, before the vanilla item orientation and item-local PAL
- * transforms are applied.
+ * Extends bendable-cuboids' held-item X-bend compatibility so arm-held items inherit
+ * parent arm scale, PALMore 3-axis bend, bend-local position/scale, and dynamic bend pivot
+ * from the immutable RenderState pose snapshot when available (P01 / P02 / P08 / P11).
  */
 @Mixin(value = ItemInHandLayer.class, priority = 2500)
 public class ItemInHandLayerBendVectorMixin {
@@ -49,6 +52,14 @@ public class ItemInHandLayerBendVectorMixin {
             CallbackInfo originalCi,
             CallbackInfo ci
     ) {
+        PlayerBonePose snapshotArm = palMore$getSnapshotArmBone(renderState, arm);
+        if (snapshotArm != null) {
+            if (snapshotArm.scaleX() != 1.0F || snapshotArm.scaleY() != 1.0F || snapshotArm.scaleZ() != 1.0F) {
+                poseStack.scale(snapshotArm.scaleX(), snapshotArm.scaleY(), snapshotArm.scaleZ());
+            }
+            return;
+        }
+
         PlayerAnimBone armBone = palMore$getActiveArmBone(renderState, arm);
         if (armBone == null) {
             return;
@@ -76,6 +87,12 @@ public class ItemInHandLayerBendVectorMixin {
             CallbackInfo originalCi,
             CallbackInfo ci
     ) {
+        PlayerBonePose snapshotArm = palMore$getSnapshotArmBone(renderState, arm);
+        if (snapshotArm != null) {
+            PalMoreBendableCuboids.applyArmItemBend(poseStack, snapshotArm);
+            return;
+        }
+
         PlayerAnimBone armBone = palMore$getActiveArmBone(renderState, arm);
         if (armBone instanceof PalMoreBendHolder holder) {
             PalMoreBendableCuboids.applyArmItemBend(poseStack, holder);
@@ -83,7 +100,16 @@ public class ItemInHandLayerBendVectorMixin {
     }
 
     @Unique
-    private PlayerAnimBone palMore$getActiveArmBone(ArmedEntityRenderState renderState, HumanoidArm arm) {
+    private static @Nullable PlayerBonePose palMore$getSnapshotArmBone(ArmedEntityRenderState renderState, HumanoidArm arm) {
+        PlayerPoseSnapshot snapshot = PlayerPoseAccess.getRenderStateSnapshot(renderState).orElse(null);
+        if (snapshot == null || !snapshot.animationActive()) {
+            return null;
+        }
+        return snapshot.bonePose(arm == HumanoidArm.LEFT ? "left_arm" : "right_arm");
+    }
+
+    @Unique
+    private @Nullable PlayerAnimBone palMore$getActiveArmBone(ArmedEntityRenderState renderState, HumanoidArm arm) {
         if (!(renderState instanceof IAvatarAnimationState state)) {
             return null;
         }

@@ -12,10 +12,16 @@
     "access.KeyframeAnimationPlayerAccessor",
     "access.ModifierLayerAccessor",
     "access.PlayerAnimationRegistryAccessor",
+    "BendyCuboidQuadNormalMixin",
+    "BendyCuboidRenderMixin",
+    "CapeLayerBendMixin",
+    "ElytraLayerBendMixin",
     "GeckoLibSerializerKeyframeSortMixin",
+    "HumanoidArmorPoseSyncMixin",
     "ItemInHandLayerExtendedAnimMixin",
     "PlayerAnimationRegistryMixin",
     "PlayerModelExtendedAnimMixin",
+    "PlayerRendererPoseExtractMixin",
     "PlayerRendererScaleMixin"
   ],
   "injectors": {

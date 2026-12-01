@@ -706,3 +706,34 @@ required external dependencies (not embedded).
   `particle_effects` keyframes to `PalMoreAnimationController`.
 - Networking uses `playeranimationlibrarymorerotation:player_animation` over
   Fabric `ServerPlayNetworking`/`ClientPlayNetworking` and Forge `SimpleChannel`.
+
+## Version 1.3.0 architecture (P01–P21 & C01–C16)
+
+Version `1.3.0` applies across the five active targets (`1.20.1`, `1.21.1`, `26.1.2`, `26.2`, `26.3`) while preserving all `1.2.x` public APIs, `PalMoreBendHolder` getter/setter names, and `1.20.1` `PalMoreBendState` 11-argument constructor compatibility.
+
+### Playback transitions and left/right mirroring
+- `PalMorePlayOptions` encapsulates `fadeInTicks`, `fadeOutTicks`, `mirrored`, `firstPersonOptions`, and `quaternionBlend`.
+- `PlayerAnimationPayload` (`playeranimationlibrarymorerotation:player_animation`) carries `fadeInTicks (Float)`, `fadeOutTicks (Float)`, `mirrored (Boolean)`, and `firstPersonMask (Byte)` after `controllerId`.
+- On `1.21.1`–`26.3`, `PalMorePlaybackTracker` automatically attaches and detaches `PalMorePoseBlendModifier` (smoothstep + shortest-path quaternion SLERP + 3-axis bend/transform/pivot blending across fade-in, interruption, and fade-out) and `PalMoreMirrorModifier` (mirroring PAL bones plus `-bendY`, `-bendZ`, `-bendPosX`, `-bendPivotX`).
+- On `1.20.1`, `PalMoreClientAnimations` manages a persistent `MirrorModifier` plus `ModifierLayer#replaceAnimationWithFade` for fade-in/interruption/stop fade-out and end-of-clip fade-out inside `PalMoreKeyframePlayer`.
+
+### RenderState decoupling, immutable snapshots, and frame caching (P01 / P02 / P14 / P15 / P16 / P20 / P21)
+- `26.1.2`–`26.3`: `AvatarRendererPoseExtractMixin` extracts a single immutable `PlayerPoseSnapshot` during `AvatarRenderer#extractRenderState` and stores it on `AvatarRenderState` (`AvatarRenderStatePoseMixin` / `PalMoreRenderStateAccess`).
+- `1.21.1` & `1.20.1`: `PlayerRendererPoseExtractMixin` extracts the same immutable `PlayerPoseSnapshot` at `PlayerRenderer#render` and `PlayerRenderer#renderHand`, clearing stale first-person hand/sleeve bend cache entries on return when first-person rendering is inactive (P17).
+- `26.1.2`–`26.3` also include `AvatarRendererBendClearMixin` for first-person hand/sleeve cache invalidation (P17).
+- `PlayerPoseCache` caches snapshots per `(entityId, gameTime, partialTickBits, animationTickBits, firstPersonPass)` and computes per-bone world-space velocities across consecutive frames.
+- `PlayerPoseSnapshot` returns defensive copies of all JOML `Matrix4f`/`Quaternionf` outputs in right-handed Y-up world blocks (`+Z` default forward normal), exposes `BendSegmentPose` (`torso_bend`, `right_arm_bend`, `left_arm_bend`, `right_leg_bend`, `left_leg_bend`), resolves standard and custom-registered 6DoF `PlayerBoneSocket`s via `PlayerBoneSocketRegistry`, and is queried zero-hard-dep through `PlayerPoseAccess`.
+
+### 3-axis bend blending, Molang, dynamic pivot, continuous mesh, and normal updates (P03–P05 / P10–P13)
+- **P03 / C13 (Molang)**: `1.21.1`–`26.3` evaluate dynamic Molang expressions across `bend.rotation`, `bend.position`, `bend.scale`, and `bend.pivot` using PAL's Mocha runtime; `1.20.1` adds `PalMoreMolang` inside `PalMoreTrack` with matching Bedrock degree trigonometry and `query.anim_time`.
+- **P04 / P05 (Multi-axis blending & channel isolation)**: `PlayerAnimBoneBendVectorMixin` interpolates `bendY`, `bendZ`, `bend.position`, `bend.scale`, and `bend.pivot` during `beginOrEndTickLerp`, blends `bend.scale` around neutral `1.0` inside `scale(float)`, and tracks per-channel bitmasks (`CHANNEL_BEND_X/YZ/POS/SCALE/PIVOT`) across `add` / `applyOtherBone` / `copyOtherBoneIfNotDisabled`.
+- **P10 (QuaternionTransform)**: Provides ZYX Euler/quaternion conversion, shortest-path SLERP, smooth bend interpolation, and robust quad normal calculation.
+- **P11 (Dynamic Pivot)**: Animations may declare `bend.pivot` (static `[x, y, z]` or animated keyframes/Molang, in pixels relative to the native hinge). `AnimationLoaderKeyframeSortMixin` unwraps compound `bend` objects containing `"pivot"`, and `PalMoreBendableCuboids` / `PalMoreBendyCuboids` / `PlayerPoseExtractor` apply the shifted pivot across mesh deformation, held items, bend segments, and sockets.
+- **P12 (Continuous Bend Mesh)**: Active only when extended bend channels are present; applies smooth hinge-preserving segment weighting at large bend angles (`> 45°`) to prevent sharp hinge creases while keeping native X-only bends unchanged.
+- **P13 (Bend Normal Update)**: `BendableCuboidCompileMixin` + `BendableCuboidNormalMixin` (`1.21.1`–`26.3`) and `BendyCuboidRenderMixin` + `BendyCuboidQuadNormalMixin` (`1.20.1`) recompute deformed quad normals via diagonal cross product with collapsed-edge fallback and negative-scale winding flip.
+
+### Equipment, wings, custom armor, capabilities, and diagnostics (P06–P09 / P18 / P19 / C15 / C16)
+- `HumanoidArmorPoseSyncMixin` and `PalMoreEquipmentSync` synchronize vanilla armor model scale and extended bend from the cached snapshot while preserving EMF custom model safety.
+- `CapeLayerBendMixin` and `WingsLayerBendMixin` (`ElytraLayerBendMixin` on `1.20.1`/`1.21.1`) inherit torso scale and upper-torso extended bend for capes and elytra.
+- `PalMoreArmorCompat` and `ArmorSyncHook` expose a server-safe compatibility contract for custom armor renderers.
+- `PalMoreCapabilities` (`supports(PalMoreCapability)` and `hasCapability(String)` with `palmore:<name>` IDs) and `PalMoreDiagnostics` (`PalMoreMetricsSnapshot`) provide zero-hard-dep capability discovery and toggleable runtime metrics.

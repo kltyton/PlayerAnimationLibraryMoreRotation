@@ -30,6 +30,23 @@ dependencies {
     compileOnly("com.zigythebird.bendable_cuboids:BendableCuboidsForge:${bendable_cuboids_neoforge_version}") {
         transitive = false
     }
+
+    testImplementation('org.junit.jupiter:junit-jupiter-api:5.11.4')
+    testRuntimeOnly('org.junit.jupiter:junit-jupiter-engine:5.11.4')
+    testRuntimeOnly('org.junit.platform:junit-platform-launcher:1.11.4')
+    testImplementation("com.zigythebird.playeranim:PlayerAnimationLibCore:${pal_version}") {
+        transitive = false
+    }
+    testImplementation("com.zigythebird:mochafloats:4.1.0")
+}
+
+sourceSets.test {
+    compileClasspath += sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.compileClasspath
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
 }
 
 configurations {

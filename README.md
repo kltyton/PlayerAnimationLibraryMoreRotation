@@ -2,54 +2,48 @@
 
 Language: English | [中文](README_zh.md)
 
-PlayerAnimationLibraryMoreRotation is a Fabric / NeoForge runtime compatibility
-library for Player Animation Library and bendable-cuboids. It uses targeted
-Mixin patches to extend player animation behavior and also provides a small PAL
-playback/sync API for downstream mods.
+PlayerAnimationLibraryMoreRotation is a multi-loader (Fabric / NeoForge / Forge) runtime library that extends Player Animation Library (`playerAnimator` + `bendy-lib` on 1.20.1) and Bendable Cuboids with full 3-axis bend deformation, built-in fade/mirror playback sync, and a dedicated-server-safe pose & socket API for downstream mods.
 
-## Supported Versions
+## Supported Versions (`1.3.0`)
 
-- Library: `1.2.1`
-- Minecraft: `26.2`
-- Fabric Loader: `0.19.5`
-- Fabric API: `0.160.0+26.2`
-- NeoForge: `26.2.0.87`
-- Player Animation Library Fabric / Neo: `1.2.9+mc.26.2`
-- bendable-cuboids: `2.0.4`
-- Java: `25`
+| Minecraft | Loaders | Java | Animation Backend | Bend Library |
+| --- | --- | --- | --- | --- |
+| `1.20.1` | Fabric / Forge | 17 | `playerAnimator 1.0.2-rc1+1.20` | `bendy-lib 4.0.0` (external) |
+| `1.21.1` | Fabric / NeoForge | 21 | `PAL 1.1.6+mc.1.21.1` | `Bendable Cuboids 2.0.0+alpha.1` (bundled) |
+| `26.1.2` | Fabric / NeoForge | 25 | `PAL 1.2.9+mc.26.1` | `Bendable Cuboids 2.0.2` (bundled) |
+| `26.2` (root) | Fabric / NeoForge | 25 | `PAL 1.2.9+mc.26.2` | `Bendable Cuboids 2.0.4` (bundled) |
+| `26.3` | Fabric / NeoForge | 25 | `PAL 1.2.9+mc.26.3` | `Bendable Cuboids 2.1.0` (bundled) |
 
-The root targets 26.2; independent older-version projects and their validation status are listed in [the version matrix](docs/version-matrix.md). Matching Bendable Cuboids is bundled.
+The root project targets Minecraft `26.2`; other maintained targets live under `versions/<Minecraft>/`. Full dependency and release links are listed in [the version matrix](docs/version-matrix.md).
 
-PAL and bendable-cuboids remain required dependencies. Minecraft 1.21.1 includes
-default EMF player and armor model definitions, so a separate EmoteBend resource
-pack is not needed for these default models. EMF keeps its normal resource-pack
-priority, including custom player models. Emotecraft keeps its own playback and
-file loading; the public playback API operates on PAL controllers.
+- On `1.21.1` and `26.x`, matching Bendable Cuboids is bundled via Jar-in-Jar; Player Animation Library (and Fabric API on Fabric) remain required external dependencies.
+- On `1.20.1`, `playerAnimator` and `bendy-lib` (plus Fabric API on Fabric) are required external dependencies.
+- On `1.21.1`, default EMF player and armor CEM model definitions are included out of the box while keeping EMF's native resource-pack priority for custom player models.
 
 ## Features
 
-- Adds Y/Z sidecar data and rendering support for PAL player bone `bend`.
-- Adds bend-local `position` and `scale` support through `bend.position` and
-  `bend.scale` on real player bones.
-- Keeps legacy X-only bend behavior compatible. `bend: 35` and
-  `bend: [35, 0, 0]` still work.
-- Supports vector bend JSON such as `bend: [x, y, z]`, `post: [x, y, z]`, and
-  `pre: [x, y, z]`.
-- Extends `left_item` / `right_item` held-item Y/Z rotation handling.
-- Sorts JSON keyframes by timestamp for more predictable exported animations.
-- Provides reusable play, stop, server sync, and client receive APIs for PAL
-  animations.
-- Adds controller-aware playback and controller-local handlers for PAL
-  `timeline`, `sound_effects`, and `particle_effects` keyframes.
+### 3-Axis Bend & Rendering
+- Full 3-axis `bend.rotation` (X/Y/Z), bend-local `bend.position`, `bend.scale`, and custom `bend.pivot` overrides on real player bones (`torso`, `right_arm`, `left_arm`, `right_leg`, `left_leg`).
+- Continuous bend mesh deformation with recomputed vertex normals and negative-scale winding preservation for accurate lighting and backface culling.
+- Smooth 3-axis bend transitions, channel-mask isolation, and dynamic Molang evaluation (`mochafloats` / PAL Molang 6.2 on `1.21.1`/`26.x`, built-in `PalMoreMolang` on `1.20.1`).
+- Held-item (`left_item` / `right_item`) Y/Z rotation fix, skin overlay / armor pose sync, and cape/elytra torso-bend inheritance.
+- Automatic JSON keyframe timestamp sorting with full compatibility for legacy scalar `bend: 35` and standard PAL / `playerAnimator` animations.
 
-- Integrates Minecraft 1.21.1 default player and armor models through EMF's CEM
-  resource extension point while retaining their original geometry and UVs.
-- Uses the Molang 6.2 modules supplied by current PAL releases on Minecraft
-  1.21.11 and 26.1+.
+### Synced Playback, Fade Transitions & Mirroring
+- Built-in smooth fade-in, fade-out, interruption quaternion SLERP blending, left/right hand mirroring, and synced first-person display options via `PalMorePlayOptions`.
+- Reusable server-to-client playback synchronization (`PalMoreAnimations`, `PalMoreClientAnimations`) with zero boilerplate payload setup for downstream mods.
+- Named controller-local keyframe handlers (`PalMoreAnimationController`) for `timeline`, `sound_effects`, and `particle_effects`.
+
+### Cross-Library Pose, Socket & Armor API (`com.kltyton.playeranimationlibrarymorerotation.api.*`)
+- Dedicated-server-safe, zero-hard-dependency API surface decoupled from render state.
+- `PlayerPoseAccess` & immutable `PlayerPoseSnapshot`: read cached world-space bone poses, matrices, velocities, bend segments (`BendSegmentPose`), and sockets by `Entity`, `UUID`, or `AvatarRenderState`.
+- `PlayerBoneSocketRegistry` / `PlayerBoneSocket`: register 6DoF sockets attached to standard bones, bend segments (`torso_bend`, `right_arm_bend`, `left_arm_bend`, `right_leg_bend`, `left_leg_bend`), or held-item bones (`right_item`, `left_item`).
+- `PalMoreArmorCompat` / `ArmorSyncHook`: synchronize custom armor models and `ModelPart`s with player bone and bend poses.
+- `PalMoreCapabilities` (`supports(...)` / `hasCapability("palmore:...")`) and `PalMoreDiagnostics` (`setEnabled(...)` / `snapshot()`).
 
 ## Gradle Dependency
 
-Published artifact ids include the loader name and Minecraft version:
+Published Maven Local artifact IDs include the loader and Minecraft version:
 
 ```gradle
 repositories {
@@ -57,104 +51,49 @@ repositories {
 }
 
 dependencies {
-    modImplementation "com.kltyton:playeranimationlibrarymorerotation-fabric-26.2:1.2.1"
+    modImplementation "com.kltyton:playeranimationlibrarymorerotation-fabric-26.2:1.3.0"
     // or:
-    implementation "com.kltyton:playeranimationlibrarymorerotation-neoforge-26.2:1.2.1"
+    implementation "com.kltyton:playeranimationlibrarymorerotation-neoforge-26.2:1.3.0"
 }
 ```
 
 ## Animation Resource Path
 
-PAL still loads animations from:
+Animations are loaded from:
 
 ```text
 assets/<namespace>/player_animations/*.json
 ```
 
-The runtime animation id is:
-
-```text
-<namespace>:<key inside the animations object>
-```
-
-Example:
-
-```text
-assets/mob_battle/player_animations/poison_knife_animation.json
-```
-
-with:
-
-```json
-{
-  "animations": {
-    "poison_knife_animation": {}
-  }
-}
-```
-
-uses this animation id:
-
-```text
-mob_battle:poison_knife_animation
-```
+The runtime animation ID is `<namespace>:<key inside the animations object>` (for example, `mob_battle:poison_knife_animation`).
 
 ## Bend JSON Format
 
-This library only supports `bend` on real player bones. Do not write bend
-transforms as extra virtual bones.
+Write `bend` channels directly on real player bones (`torso`, `right_arm`, `left_arm`, `right_leg`, `left_leg`). Do not export virtual helper bones for runtime use.
 
-Supported form 1: legacy scalar bend, equivalent to `[x, 0, 0]`:
+### 1. Legacy scalar or 3-axis vector rotation
 
 ```json
 {
   "bones": {
     "right_arm": {
       "bend": 35
-    }
-  }
-}
-```
-
-Supported form 2: three-axis array or legacy timeline object. If a `bend`
-object has no `rotation`, `position`, or `scale` member, it is treated as the
-rotation track:
-
-```json
-{
-  "bones": {
+    },
     "torso": {
       "bend": [35, 10, -15]
-    },
-    "right_arm": {
-      "bend": {
-        "0.0": { "post": [0, 0, 0] },
-        "0.5": { "post": [35, 20, -15] },
-        "1.0": { "post": [0, 0, 0] }
-      }
     }
   }
 }
 ```
 
-Notes:
-
-- X bend still flows through PAL / bendable-cuboids' native path.
-- Y/Z bend is stored in this library's sidecar data and applied in the
-  bendable-cuboids rendering path.
-- `{"value": 35}` is treated as `[35, 0, 0]`.
-- bendable-cuboids itself still exposes a single-axis bend API. This library
-  layers Y/Z bend as a compatibility mesh transform.
-
-## Bend Bone Position And Scale
-
-Supported form 3: bend channels under the same real player bone:
+### 2. Full bend channels (`rotation`, `position`, `scale`, `pivot`)
 
 ```json
 {
   "bones": {
     "left_arm": {
       "bend": {
+        "pivot": [0, -4, 0],
         "rotation": {
           "0.0": { "post": [0, 0, 0] },
           "0.5": { "post": [95, 60, -50] },
@@ -176,194 +115,107 @@ Supported form 3: bend channels under the same real player bone:
 }
 ```
 
-`bend.rotation` is the same vector bend channel as the old `bend` timeline.
-`bend.position` / `bend.scale` apply to the same rendered body part. `post`,
-`pre`, `vector`, and `{"value": ...}` keyframes are supported.
+- `post`, `pre`, `vector`, `{"value": ...}`, and Molang string expressions are supported.
+- `position` and `pivot` use Minecraft model pixel units (16 px = 1 block).
+- `scale` is a multiplier (`1` = original size).
 
-Notes:
+## Playback Sync API
 
-- `position` uses the same model units as PAL / Minecraft model parts.
-- `scale` is a multiplier. `1` means original size, not zero.
-- `bend.position` and `bend.scale` modify only the lower bend-segment mesh
-  vertices; they do not move or resize the whole arm, leg, body part, or joint.
-- Existing animations without `bend.position` / `bend.scale` are unchanged.
-
-## Server Playback API
+### Server Side
 
 ```java
 import com.kltyton.playeranimationlibrarymorerotation.PalMoreAnimations;
-import net.minecraft.resources.Identifier;
+import com.kltyton.playeranimationlibrarymorerotation.PalMoreFirstPersonOptions;
+import com.kltyton.playeranimationlibrarymorerotation.PalMorePlayOptions;
+import net.minecraft.resources.Identifier; // ResourceLocation on 1.20.1 / 1.21.1
 import net.minecraft.server.level.ServerPlayer;
 
-Identifier animation = Identifier.fromNamespaceAndPath("mob_battle", "poison_knife_animation");
+Identifier animation = Identifier.fromNamespaceAndPath("example", "slash");
 
-PalMoreAnimations.play((ServerPlayer) player, animation);
-PalMoreAnimations.stop((ServerPlayer) player);
+// Basic play / stop
+PalMoreAnimations.play(serverPlayer, animation);
+PalMoreAnimations.stop(serverPlayer);
+
+// Smooth fade-in (2 ticks), fade-out (4 ticks), and left/right mirroring
+PalMoreAnimations.play(serverPlayer, animation, 2.0F, 4.0F, true);
+PalMoreAnimations.stop(serverPlayer, 4.0F);
+
+// Full options builder (fade, mirror, first-person visibility, quaternion SLERP)
+PalMorePlayOptions options = PalMorePlayOptions.builder()
+        .fadeInTicks(2.0F)
+        .fadeOutTicks(4.0F)
+        .mirrored(true)
+        .firstPersonOptions(PalMoreFirstPersonOptions.SHOW_ARMS_AND_ITEMS)
+        .quaternionBlend(true)
+        .build();
+PalMoreAnimations.play(serverPlayer, animation, options);
 ```
 
-The server broadcasts to same-dimension clients that support this library's
-payload.
-
-Optional controller selection:
-
-```java
-Identifier attackController = Identifier.fromNamespaceAndPath("mob_battle", "attack_controller");
-
-PalMoreAnimations.play((ServerPlayer) player, animation, attackController);
-```
-
-The server sends only the controller id. Handler lambdas are local JVM state and
-must be registered on the physical client before playback.
-
-## Client Playback API
-
-```java
-import com.kltyton.playeranimationlibrarymorerotation.client.PalMoreClientAnimations;
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.Avatar;
-
-PalMoreClientAnimations.playLocal(
-        avatar,
-        Identifier.fromNamespaceAndPath("mob_battle", "poison_knife_animation")
-);
-
-PalMoreClientAnimations.stopLocal(avatar);
-```
-
-Optional first-person configuration:
-
-```java
-PalMoreClientAnimations.playLocal(
-        avatar,
-        animation,
-        PalMoreFirstPersonOptions.SHOW_ARMS_AND_ITEMS
-);
-```
-
-## Keyframe Controller API
-
-PAL already parses Blockbench / Bedrock effect tracks:
-
-```json
-{
-  "timeline": {
-    "0.3333": "runAttack;"
-  }
-}
-```
-
-It also parses `sound_effects` and `particle_effects`. This library lets a
-downstream mod attach controller-local handlers to those native PAL keyframes:
+### Client Side & Keyframe Controllers
 
 ```java
 import com.kltyton.playeranimationlibrarymorerotation.PalMoreAnimationController;
 import com.kltyton.playeranimationlibrarymorerotation.client.PalMoreClientAnimations;
-import net.minecraft.resources.Identifier;
 
-public static final Identifier ATTACK_CONTROLLER =
-        Identifier.fromNamespaceAndPath("mob_battle", "attack_controller");
+Identifier ATTACK_CONTROLLER = Identifier.fromNamespaceAndPath("example", "attack_controller");
 
-public static final PalMoreAnimationController ATTACK_PLAYBACK =
-        PalMoreAnimationController.create(ATTACK_CONTROLLER)
-                .setCustomInstructionKeyframeHandler(s -> {
-                    String instruction = s.instructions().replaceAll("\\s+", "");
-                    if ("runAttack;".equals(instruction)) {
-                        // Client-side visual action here.
-                    }
-                })
-                .setParticleKeyframeHandler(s -> {
-                    String effect = s.effect();
-                    String locator = s.locator();
-                    String script = s.script();
-                })
-                .setSoundKeyframeHandler(s -> {
-                    String sound = s.sound();
-                });
+PalMoreAnimationController controller = PalMoreAnimationController.create(ATTACK_CONTROLLER)
+        .setCustomInstructionKeyframeHandler(s -> {
+            if ("runAttack;".equals(s.instructions().replaceAll("\\s+", ""))) {
+                // Client-side visual effect
+            }
+        })
+        .setParticleKeyframeHandler(s -> {
+            String effect = s.effect();
+            String locator = s.locator();
+        })
+        .setSoundKeyframeHandler(s -> {
+            String sound = s.sound();
+        });
 
-public static void onClientInit() {
-    PalMoreClientAnimations.registerController(ATTACK_PLAYBACK);
-}
+// Register once during client initialization
+PalMoreClientAnimations.registerController(controller);
+
+// Trigger from server with the same controller ID
+PalMoreAnimations.play(serverPlayer, animation, ATTACK_CONTROLLER, options);
 ```
 
-Then trigger it from server code:
-
-```java
-PalMoreAnimations.play((ServerPlayer) player, animation, ATTACK_CONTROLLER);
-```
-
-For purely local playback, a controller object can be passed directly:
-
-```java
-PalMoreClientAnimations.playLocal(avatar, animation, ATTACK_PLAYBACK);
-```
-
-Controller handlers run on the client-side PAL playback path. Server-authority
-gameplay effects should still be executed by server-side game logic or by a
-separate validated network flow.
+See [docs/playback_api.md](docs/playback_api.md) for full playback, pose snapshot, socket, armor compatibility, and diagnostics examples.
 
 ## Network Payload
 
-Clientbound payload id:
-
-```text
-playeranimationlibrarymorerotation:player_animation
-```
+Clientbound payload ID: `playeranimationlibrarymorerotation:player_animation`
 
 Fields:
+- `avatarEntityId: VarInt`
+- `animationId: Identifier` (`ResourceLocation` on `1.20.1` / `1.21.1`)
+- `stop: Boolean`
+- `controllerId: Identifier` (`ResourceLocation` on `1.20.1` / `1.21.1`)
+- `fadeInTicks: Float`
+- `fadeOutTicks: Float`
+- `mirrored: Boolean`
+- `firstPersonMask: Byte`
+- `quaternionBlend: Boolean`
 
-```text
-avatarEntityId: VarInt
-animationId: Identifier
-stop: Boolean
-controllerId: Identifier
-```
-
-Downstream mods do not need to register this payload or receiver again.
+Downstream mods do not need to register this payload or its client receiver.
 
 ## Entrypoints
 
-- Fabric main entrypoint:
-  `com.kltyton.playeranimationlibrarymorerotation.fabric.PlayeranimationlibrarymorerotationFabric`
-- Fabric client entrypoint:
-  `com.kltyton.playeranimationlibrarymorerotation.fabric.client.PlayeranimationlibrarymorerotationFabricClient`
-- NeoForge mod entrypoint:
-  `com.kltyton.playeranimationlibrarymorerotation.neoforge.PlayeranimationlibrarymorerotationNeoForge`
+- Fabric main: `com.kltyton.playeranimationlibrarymorerotation.fabric.PlayeranimationlibrarymorerotationFabric`
+- Fabric client: `com.kltyton.playeranimationlibrarymorerotation.fabric.client.PlayeranimationlibrarymorerotationFabricClient`
+- NeoForge mod: `com.kltyton.playeranimationlibrarymorerotation.neoforge.PlayeranimationlibrarymorerotationNeoForge`
+- NeoForge client: `com.kltyton.playeranimationlibrarymorerotation.neoforge.PlayeranimationlibrarymorerotationNeoForgeClient`
 
-## Test Command
+## Documentation
 
-After a downstream mod places animations under its own
-`assets/<namespace>/player_animations/` directory, use PAL's command in a
-client world:
-
-```text
-/testPlayerAnimation <namespace>:<animation>
-```
-
-## Known Limitations
-
-- Y/Z bend is a compatibility implementation, not an upstream bendable-cuboids
-  three-axis ABI.
-- Legacy PlayerAnimator binary/old-format bend still uses PAL's native X-only
-  behavior.
-- begin/end tick fade keeps PAL's native X bend lerp; Y/Z do not yet have
-  separate transition lengths.
-- `bend.position/scale` is a runtime compatibility feature and does not
-  register extra normal PAL player bones.
+- [Playback, Pose & Socket API](docs/playback_api.md)
+- [Version Matrix](docs/version-matrix.md)
+- [Implementation Overview](docs/implementation.md)
 
 ## Build
 
 ```powershell
 .\gradlew.bat build
-```
-
-Fabric client launch validation:
-
-```powershell
 .\gradlew.bat :fabric:runClient
-```
-
-NeoForge client launch validation:
-
-```powershell
 .\gradlew.bat :neoforge:runClient
 ```

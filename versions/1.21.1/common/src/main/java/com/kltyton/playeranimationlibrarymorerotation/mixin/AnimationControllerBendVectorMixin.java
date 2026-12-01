@@ -123,6 +123,15 @@ public abstract class AnimationControllerBendVectorMixin {
                 holder.palMore$setBendTransform(position.x, position.y, position.z, scale.x, scale.y, scale.z);
                 holder.palMore$setBendTransformOverride(true);
             }
+
+            KeyframeStack pivotStack = bendPartTracks.pivot();
+            if (pivotStack.hasKeyframes()) {
+                float pivotX = palMore$computeAnimValue(pivotStack.xKeyframes(), adjustedTick, TransformType.POSITION, easingOverride, 0.0F);
+                float pivotY = palMore$computeAnimValue(pivotStack.yKeyframes(), adjustedTick, TransformType.POSITION, easingOverride, 0.0F);
+                float pivotZ = palMore$computeAnimValue(pivotStack.zKeyframes(), adjustedTick, TransformType.POSITION, easingOverride, 0.0F);
+                holder.palMore$setBendPivot(pivotX, pivotY, pivotZ);
+                holder.palMore$setBendPivotOverride(true);
+            }
         }
     }
 

@@ -18,9 +18,14 @@ public final class PalMoreClientPayloadHandler {
         Entity entity = client.level.getEntity(payload.avatarEntityId());
         if (entity instanceof Avatar avatar) {
             if (payload.stop()) {
-                PalMoreClientAnimations.stopLocal(avatar);
+                PalMoreClientAnimations.stopLocal(avatar, payload.fadeOutTicks());
             } else {
-                PalMoreClientAnimations.playLocal(avatar, payload.animationId(), payload.controllerId());
+                PalMoreClientAnimations.playLocal(
+                        avatar,
+                        payload.animationId(),
+                        payload.controllerId(),
+                        payload.playOptions()
+                );
             }
         }
     }

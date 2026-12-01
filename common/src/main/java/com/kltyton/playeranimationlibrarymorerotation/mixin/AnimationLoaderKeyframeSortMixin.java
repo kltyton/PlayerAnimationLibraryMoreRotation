@@ -53,6 +53,6 @@ public class AnimationLoaderKeyframeSortMixin {
         }
 
         JsonObject obj = element.getAsJsonObject();
-        return obj.has("rotation") || obj.has("position") || obj.has("scale");
+        return obj.has("rotation") || obj.has("position") || obj.has("scale") || obj.has("pivot");
     }
 }

@@ -25,12 +25,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
- * Computes sidecar bend values plus bend-only position/scale transforms after
- * PAL computes its native registered player bones in processCurrentAnimation.
+ * Computes sidecar 3-axis bend values, bend-local position/scale transforms, and dynamic
+ * bend pivot tracks (P03 / P05 / P11) via PAL's native Molang-aware computeAnimValue path
+ * after PAL computes its native registered player bones in processCurrentAnimation.
  */
 @Mixin(AnimationController.class)
 public abstract class AnimationControllerBendVectorMixin {
@@ -48,12 +49,18 @@ public abstract class AnimationControllerBendVectorMixin {
     @Shadow
     protected Function<AnimationController, EasingType> overrideEasingTypeFunction;
 
-
     @Invoker("computeAnimValue")
-    protected abstract float palMore$sampleNativeValue(QueuedAnimation queued, List<Keyframe> frames,
-            float tick, TransformType type, EasingType easingOverride, Consumer<Float> transitionLengthSetter);
+    protected abstract float palMore$sampleNativeValue(
+            QueuedAnimation queued,
+            List<Keyframe> frames,
+            float tick,
+            TransformType type,
+            EasingType easingOverride,
+            Consumer<Float> transitionLengthSetter
+    );
 
     @Inject(method = "processCurrentAnimation", at = @At("RETURN"))
+    @SuppressWarnings("removal")
     private void palMore$applyVectorBendValues(float adjustedTick, AnimationData animationData, CallbackInfo ci) {
         if (currentAnimation == null || currentAnimation.animation() == null) {
             return;
@@ -67,16 +74,20 @@ public abstract class AnimationControllerBendVectorMixin {
             if (bone == null) {
                 bone = pivotBones.get(entry.getKey());
             }
-            if (bone == null) {
+            if (!(bone instanceof PalMoreBendHolder holder)) {
                 continue;
             }
 
             KeyframeStack stack = entry.getValue();
             float bendY = palMore$computeVectorBendValue(stack.yKeyframes(), adjustedTick, easingOverride);
             float bendZ = palMore$computeVectorBendValue(stack.zKeyframes(), adjustedTick, easingOverride);
-            PalMoreBendHolder holder = (PalMoreBendHolder) bone;
             holder.palMore$setBend(bone.bend, bendY, bendZ);
             holder.palMore$setBendVectorOverride(true);
+            int mask = holder.palMore$getChannelMask() | PalMoreBendHolder.CHANNEL_BEND_X;
+            if (!stack.yKeyframes().isEmpty() || !stack.zKeyframes().isEmpty()) {
+                mask |= PalMoreBendHolder.CHANNEL_BEND_YZ;
+            }
+            holder.palMore$setChannelMask(mask);
         }
 
         Map<String, PalMoreBendResources.BendPartTracks> partTracks = PalMoreBendResources.getBendPartTracks(animation);
@@ -91,6 +102,8 @@ public abstract class AnimationControllerBendVectorMixin {
 
             activeBones.put(entry.getKey(), bone);
             PalMoreBendResources.BendPartTracks bendPartTracks = entry.getValue();
+            int mask = holder.palMore$getChannelMask();
+
             KeyframeStack bendStack = bendPartTracks.bend();
             if (bendStack.hasKeyframes()) {
                 float bendX = palMore$computeAnimValue(bendStack.xKeyframes(), adjustedTick, TransformType.BEND, easingOverride, bone.bend);
@@ -98,6 +111,10 @@ public abstract class AnimationControllerBendVectorMixin {
                 float bendZ = palMore$computeAnimValue(bendStack.zKeyframes(), adjustedTick, TransformType.BEND, easingOverride, 0.0F);
                 holder.palMore$setBend(bendX, bendY, bendZ);
                 holder.palMore$setBendVectorOverride(true);
+                mask |= PalMoreBendHolder.CHANNEL_BEND_X;
+                if (!bendStack.yKeyframes().isEmpty() || !bendStack.zKeyframes().isEmpty()) {
+                    mask |= PalMoreBendHolder.CHANNEL_BEND_YZ;
+                }
             }
 
             KeyframeStack positionStack = bendPartTracks.position();
@@ -115,7 +132,25 @@ public abstract class AnimationControllerBendVectorMixin {
                 );
                 holder.palMore$setBendTransform(position.x, position.y, position.z, scale.x, scale.y, scale.z);
                 holder.palMore$setBendTransformOverride(true);
+                if (positionStack.hasKeyframes()) {
+                    mask |= PalMoreBendHolder.CHANNEL_BEND_POS;
+                }
+                if (scaleStack.hasKeyframes()) {
+                    mask |= PalMoreBendHolder.CHANNEL_BEND_SCALE;
+                }
             }
+
+            KeyframeStack pivotStack = bendPartTracks.pivot();
+            if (pivotStack.hasKeyframes()) {
+                float pivotX = palMore$computeAnimValue(pivotStack.xKeyframes(), adjustedTick, TransformType.POSITION, easingOverride, 0.0F);
+                float pivotY = palMore$computeAnimValue(pivotStack.yKeyframes(), adjustedTick, TransformType.POSITION, easingOverride, 0.0F);
+                float pivotZ = palMore$computeAnimValue(pivotStack.zKeyframes(), adjustedTick, TransformType.POSITION, easingOverride, 0.0F);
+                holder.palMore$setBendPivot(pivotX, pivotY, pivotZ);
+                holder.palMore$setBendPivotOverride(true);
+                mask |= PalMoreBendHolder.CHANNEL_BEND_PIVOT;
+            }
+
+            holder.palMore$setChannelMask(mask);
         }
     }
 

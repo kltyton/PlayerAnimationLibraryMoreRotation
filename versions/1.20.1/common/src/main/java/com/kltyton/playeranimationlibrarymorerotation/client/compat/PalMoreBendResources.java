@@ -142,6 +142,7 @@ public final class PalMoreBendResources {
         Map<String, VectorTrack> bendRotations = new HashMap<>();
         Map<String, VectorTrack> bendPositions = new HashMap<>();
         Map<String, VectorTrack> bendScales = new HashMap<>();
+        Map<String, VectorTrack> bendPivots = new HashMap<>();
         Map<String, VectorTrack> boneScales = new HashMap<>();
 
         if (animationObj.has("bones") && animationObj.get("bones").isJsonObject()) {
@@ -176,6 +177,12 @@ public final class PalMoreBendResources {
                                 bendScales.put(boneName, scale);
                             }
                         }
+                        if (bendObj.has("pivot")) {
+                            VectorTrack pivot = PalMoreTrack.parse(bendObj.get("pivot"), ChannelKind.POSITION);
+                            if (pivot.hasKeyframes()) {
+                                bendPivots.put(boneName, pivot);
+                            }
+                        }
                     } else {
                         VectorTrack rot = PalMoreTrack.parse(bendElement, ChannelKind.BEND);
                         if (rot.hasKeyframes()) {
@@ -198,9 +205,15 @@ public final class PalMoreBendResources {
                 Map.copyOf(bendRotations),
                 Map.copyOf(bendPositions),
                 Map.copyOf(bendScales),
+                Map.copyOf(bendPivots),
                 Map.copyOf(boneScales),
                 timeline
         );
+    }
+
+    /** Test seam for offline JUnit regression verification of Molang + dynamic pivot parsing (P03 / P11 / C08). */
+    public static PalMoreAnimationExtras parseAnimationExtrasForTest(JsonObject animationObj) {
+        return parseAnimationExtras(animationObj);
     }
 
     public static String normalizeBoneName(String rawName) {
@@ -238,6 +251,6 @@ public final class PalMoreBendResources {
             return false;
         }
         JsonObject obj = element.getAsJsonObject();
-        return obj.has("rotation") || obj.has("position") || obj.has("scale");
+        return obj.has("rotation") || obj.has("position") || obj.has("scale") || obj.has("pivot");
     }
 }

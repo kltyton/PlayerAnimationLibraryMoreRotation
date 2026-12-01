@@ -7,11 +7,17 @@
   "client": [
     "AnimationControllerBendVectorMixin",
     "AnimationLoaderKeyframeSortMixin",
-    "PlayerAnimManagerBendVectorResetMixin",
+    "BendableCuboidCompileMixin",
+    "BendableCuboidNormalMixin",
+    "CapeLayerBendMixin",
+    "ElytraLayerBendMixin",
+    "HumanoidArmorPoseSyncMixin",
     "ItemInHandLayerBendVectorMixin",
     "PlayerAnimBoneBendVectorMixin",
+    "PlayerAnimManagerBendVectorResetMixin",
+    "PlayerItemRotationFixMixin",
     "PlayerModelBendVectorMixin",
-    "PlayerItemRotationFixMixin"
+    "PlayerRendererPoseExtractMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -14,6 +14,7 @@ public final class PlayeranimationlibrarymorerotationNeoForgeClient {
     }
 
     public static void register(IEventBus eventBus) {
+        com.kltyton.playeranimationlibrarymorerotation.client.PalMoreClientAnimations.initClientServices();
         eventBus.addListener(PlayeranimationlibrarymorerotationNeoForgeClient::registerClientPayloadHandlers);
         eventBus.addListener(PlayeranimationlibrarymorerotationNeoForgeClient::addClientReloadListeners);
     }

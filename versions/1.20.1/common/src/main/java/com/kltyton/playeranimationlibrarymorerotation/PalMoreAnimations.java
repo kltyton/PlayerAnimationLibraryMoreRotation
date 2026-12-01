@@ -17,26 +17,57 @@ public final class PalMoreAnimations {
     private PalMoreAnimations() {
     }
 
-    /**
-     * Plays an already loaded animation on the given player for all same-dimension viewers
-     * that understand this library's packet.
-     */
     public static void play(ServerPlayer animatedPlayer, ResourceLocation animationId) {
-        send(animatedPlayer, animationId, false);
+        send(animatedPlayer, animationId, false, PalMoreAnimationController.DEFAULT, PalMorePlayOptions.DEFAULT);
     }
 
-    /**
-     * Plays an animation with a named client-side PalMore playback controller.
-     *
-     * <p>Only the controller id is sent to clients. Register the same controller id on the
-     * physical client before playback if it has keyframe handlers.</p>
-     */
+    public static void play(
+            ServerPlayer animatedPlayer,
+            ResourceLocation animationId,
+            float fadeInTicks,
+            float fadeOutTicks,
+            boolean mirrored
+    ) {
+        send(animatedPlayer, animationId, false, PalMoreAnimationController.DEFAULT,
+                PalMorePlayOptions.of(fadeInTicks, fadeOutTicks, mirrored));
+    }
+
+    public static void play(
+            ServerPlayer animatedPlayer,
+            ResourceLocation animationId,
+            PalMorePlayOptions options
+    ) {
+        send(animatedPlayer, animationId, false, PalMoreAnimationController.DEFAULT, options);
+    }
+
     public static PalMoreAnimationController play(
             ServerPlayer animatedPlayer,
             ResourceLocation animationId,
             PalMoreAnimationController controller
     ) {
-        send(animatedPlayer, animationId, false, controller);
+        send(animatedPlayer, animationId, false, controller, PalMorePlayOptions.DEFAULT);
+        return controller;
+    }
+
+    public static PalMoreAnimationController play(
+            ServerPlayer animatedPlayer,
+            ResourceLocation animationId,
+            PalMoreAnimationController controller,
+            PalMorePlayOptions options
+    ) {
+        send(animatedPlayer, animationId, false, controller, options);
+        return controller;
+    }
+
+    public static PalMoreAnimationController play(
+            ServerPlayer animatedPlayer,
+            ResourceLocation animationId,
+            PalMoreAnimationController controller,
+            float fadeInTicks,
+            float fadeOutTicks,
+            boolean mirrored
+    ) {
+        send(animatedPlayer, animationId, false, controller, PalMorePlayOptions.of(fadeInTicks, fadeOutTicks, mirrored));
         return controller;
     }
 
@@ -45,19 +76,29 @@ public final class PalMoreAnimations {
             ResourceLocation animationId,
             ResourceLocation controllerId
     ) {
-        return play(animatedPlayer, animationId, PalMoreAnimationController.create(controllerId));
+        return play(animatedPlayer, animationId, PalMoreAnimationController.create(controllerId), PalMorePlayOptions.DEFAULT);
     }
 
-    /**
-     * Stops the currently triggered animation on the given player for all same-dimension viewers
-     * that understand this library's packet.
-     */
+    public static PalMoreAnimationController play(
+            ServerPlayer animatedPlayer,
+            ResourceLocation animationId,
+            ResourceLocation controllerId,
+            PalMorePlayOptions options
+    ) {
+        return play(animatedPlayer, animationId, PalMoreAnimationController.create(controllerId), options);
+    }
+
     public static void stop(ServerPlayer animatedPlayer) {
-        send(animatedPlayer, EMPTY_ANIMATION, true);
+        send(animatedPlayer, EMPTY_ANIMATION, true, PalMoreAnimationController.DEFAULT, PalMorePlayOptions.DEFAULT);
+    }
+
+    public static void stop(ServerPlayer animatedPlayer, float fadeOutTicks) {
+        send(animatedPlayer, EMPTY_ANIMATION, true, PalMoreAnimationController.DEFAULT,
+                PalMorePlayOptions.of(0.0F, fadeOutTicks, false));
     }
 
     public static void send(ServerPlayer animatedPlayer, ResourceLocation animationId, boolean stop) {
-        send(animatedPlayer, animationId, stop, PalMoreAnimationController.DEFAULT);
+        send(animatedPlayer, animationId, stop, PalMoreAnimationController.DEFAULT, PalMorePlayOptions.DEFAULT);
     }
 
     public static void send(
@@ -66,9 +107,20 @@ public final class PalMoreAnimations {
             boolean stop,
             PalMoreAnimationController controller
     ) {
+        send(animatedPlayer, animationId, stop, controller, PalMorePlayOptions.DEFAULT);
+    }
+
+    public static void send(
+            ServerPlayer animatedPlayer,
+            ResourceLocation animationId,
+            boolean stop,
+            PalMoreAnimationController controller,
+            PalMorePlayOptions options
+    ) {
         Objects.requireNonNull(animatedPlayer, "animatedPlayer");
         Objects.requireNonNull(animationId, "animationId");
         Objects.requireNonNull(controller, "controller");
+        PalMorePlayOptions resolvedOptions = options == null ? PalMorePlayOptions.DEFAULT : options;
 
         MinecraftServer server = animatedPlayer.level().getServer();
         if (server == null) {
@@ -79,7 +131,12 @@ public final class PalMoreAnimations {
                 animatedPlayer.getId(),
                 animationId,
                 stop,
-                controller.id()
+                controller.id(),
+                resolvedOptions.fadeInTicks(),
+                resolvedOptions.fadeOutTicks(),
+                resolvedOptions.mirrored(),
+                resolvedOptions.encodeFirstPersonMask(),
+                resolvedOptions.quaternionBlend()
         );
         for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
             if (viewer.level() == animatedPlayer.level()) {

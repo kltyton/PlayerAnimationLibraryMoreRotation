@@ -37,6 +37,33 @@ dependencies {
     compileOnly("maven.modrinth:bendable-cuboids:${bendable_cuboids_version}") {
         transitive = false
     }
+    testImplementation('org.junit.jupiter:junit-jupiter-api:5.11.4')
+    testRuntimeOnly('org.junit.jupiter:junit-jupiter-engine:5.11.4')
+    testRuntimeOnly('org.junit.platform:junit-platform-launcher:1.11.4')
+    testImplementation("com.zigythebird.playeranim:PlayerAnimationLibCore:${pal_version}") {
+        transitive = false
+    }
+    testImplementation("org.redlance.mochafloats:parser:6.2.0") {
+        transitive = false
+    }
+    testImplementation("org.redlance.mochafloats:lexer:6.2.0") {
+        transitive = false
+    }
+    testImplementation("org.redlance.mochafloats:runtime:6.2.0") {
+        transitive = false
+    }
+    testImplementation("org.redlance.common-utils:services:1.4.2") {
+        transitive = false
+    }
+}
+
+sourceSets.test {
+    compileClasspath += sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.compileClasspath
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
 }
 
 configurations {

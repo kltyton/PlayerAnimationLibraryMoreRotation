@@ -1,5 +1,8 @@
 package com.kltyton.playeranimationlibrarymorerotation.mixin;
 
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.PlayerBonePose;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.PlayerPoseAccess;
+import com.kltyton.playeranimationlibrarymorerotation.api.pose.PlayerPoseSnapshot;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.zigythebird.playeranim.accessors.IAvatarAnimationState;
@@ -18,8 +21,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Reapplies left_item/right_item Y/Z rotations at PAL's original item render
- * injection point without depending on PAL's mixin-added handler locals.
+ * Reapplies left_item/right_item Y/Z rotations at PAL's original item render injection point,
+ * reading from the immutable RenderState pose snapshot when present (P01 / P02 / P08).
  */
 @Mixin(value = ItemInHandLayer.class, priority = 500)
 public class PlayerItemRotationFixMixin {
@@ -29,6 +32,7 @@ public class PlayerItemRotationFixMixin {
     private final PlayerAnimBone palMore$rightItem = new PlayerAnimBone("right_item");
     @Unique
     private final PlayerAnimBone palMore$leftItem = new PlayerAnimBone("left_item");
+
     @Inject(
             method = "submitArmWithItem",
             at = @At(
@@ -46,6 +50,19 @@ public class PlayerItemRotationFixMixin {
             int packedLight,
             CallbackInfo ci
     ) {
+        PlayerPoseSnapshot snapshot = PlayerPoseAccess.getRenderStateSnapshot(renderState).orElse(null);
+        if (snapshot != null) {
+            if (!snapshot.animationActive()) {
+                return;
+            }
+            PlayerBonePose item = snapshot.bonePose(arm == HumanoidArm.LEFT ? "left_item" : "right_item");
+            if (item == null || !palMore$hasInvertibleScale(item.scaleX(), item.scaleY(), item.scaleZ())) {
+                return;
+            }
+            palMore$replayRotations(poseStack, item.rotX(), item.rotY(), item.rotZ(), item.scaleX(), item.scaleY(), item.scaleZ());
+            return;
+        }
+
         if (!(renderState instanceof IAvatarAnimationState state)) {
             return;
         }
@@ -59,46 +76,45 @@ public class PlayerItemRotationFixMixin {
         bone.setToInitialPose();
         manager.get3DTransform(bone);
 
-        if (!palMore$hasInvertibleScale(bone)) {
+        if (!palMore$hasInvertibleScale(bone.scale.x, bone.scale.y, bone.scale.z)) {
             return;
         }
 
-        poseStack.scale(1.0F / bone.scale.x, 1.0F / bone.scale.y, 1.0F / bone.scale.z);
-        palMore$undoPalSwappedRotations(poseStack, bone);
-        palMore$applyCorrectRotations(poseStack, bone);
-        poseStack.scale(bone.scale.x, bone.scale.y, bone.scale.z);
+        palMore$replayRotations(poseStack, bone.rotation.x, bone.rotation.y, bone.rotation.z, bone.scale.x, bone.scale.y, bone.scale.z);
     }
 
     @Unique
-    private static boolean palMore$hasInvertibleScale(PlayerAnimBone bone) {
-        return Math.abs(bone.scale.x) > MIN_INVERTIBLE_SCALE
-                && Math.abs(bone.scale.y) > MIN_INVERTIBLE_SCALE
-                && Math.abs(bone.scale.z) > MIN_INVERTIBLE_SCALE;
+    private static void palMore$replayRotations(
+            PoseStack poseStack,
+            float rotX, float rotY, float rotZ,
+            float scaleX, float scaleY, float scaleZ
+    ) {
+        poseStack.scale(1.0F / scaleX, 1.0F / scaleY, 1.0F / scaleZ);
+        if (rotX != 0.0F) {
+            poseStack.mulPose(Axis.XP.rotation(rotX));
+        }
+        if (rotY != 0.0F) {
+            poseStack.mulPose(Axis.YP.rotation(rotZ));
+        }
+        if (rotZ != 0.0F) {
+            poseStack.mulPose(Axis.ZP.rotation(rotY));
+        }
+        if (rotZ != 0.0F) {
+            poseStack.mulPose(Axis.ZP.rotation(-rotZ));
+        }
+        if (rotY != 0.0F) {
+            poseStack.mulPose(Axis.YP.rotation(-rotY));
+        }
+        if (rotX != 0.0F) {
+            poseStack.mulPose(Axis.XP.rotation(-rotX));
+        }
+        poseStack.scale(scaleX, scaleY, scaleZ);
     }
 
     @Unique
-    private static void palMore$undoPalSwappedRotations(PoseStack poseStack, PlayerAnimBone bone) {
-        if (bone.rotation.x != 0.0F) {
-            poseStack.mulPose(Axis.XP.rotation(bone.rotation.x));
-        }
-        if (bone.rotation.y != 0.0F) {
-            poseStack.mulPose(Axis.YP.rotation(bone.rotation.z));
-        }
-        if (bone.rotation.z != 0.0F) {
-            poseStack.mulPose(Axis.ZP.rotation(bone.rotation.y));
-        }
-    }
-
-    @Unique
-    private static void palMore$applyCorrectRotations(PoseStack poseStack, PlayerAnimBone bone) {
-        if (bone.rotation.z != 0.0F) {
-            poseStack.mulPose(Axis.ZP.rotation(-bone.rotation.z));
-        }
-        if (bone.rotation.y != 0.0F) {
-            poseStack.mulPose(Axis.YP.rotation(-bone.rotation.y));
-        }
-        if (bone.rotation.x != 0.0F) {
-            poseStack.mulPose(Axis.XP.rotation(-bone.rotation.x));
-        }
+    private static boolean palMore$hasInvertibleScale(float sx, float sy, float sz) {
+        return Math.abs(sx) > MIN_INVERTIBLE_SCALE
+                && Math.abs(sy) > MIN_INVERTIBLE_SCALE
+                && Math.abs(sz) > MIN_INVERTIBLE_SCALE;
     }
 }

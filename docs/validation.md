@@ -1,5 +1,26 @@
 # Validation
 
+## Version 1.3.0 test and build commands
+
+Active `1.3.0` targets cover five Minecraft versions (`1.20.1`, `1.21.1`, `26.1.2`, root `26.2`, `26.3`). Each target includes a JUnit 5 regression suite (`PalMoreRegressionTest`) verifying quaternion SLERP, deformed quad normal recomputation, dynamic Molang evaluation, `bend.pivot` parsing and deformation, continuous bend smoothing, immutable `PlayerPoseSnapshot` / `BendSegmentPose` / `PlayerBoneSocket` / `PlayerPoseCache` velocity, `PalMorePlayOptions` bitmask encoding, and `PalMoreCapabilities` reporting.
+
+```powershell
+# Root 26.2 (Java 25)
+.\gradlew.bat test build
+.\gradlew.bat :fabric:runClient
+.\gradlew.bat :neoforge:runClient
+
+# 26.3 / 26.1.2 (Java 25), 1.21.1 (Java 21)
+.\versions\<Minecraft>\gradlew.bat -p versions/<Minecraft> test build
+.\versions\<Minecraft>\gradlew.bat -p versions/<Minecraft> :fabric:runClient
+.\versions\<Minecraft>\gradlew.bat -p versions/<Minecraft> :neoforge:runClient
+
+# 1.20.1 (Java 17)
+.\versions\1.20.1\gradlew.bat -p versions/1.20.1 test build
+.\versions\1.20.1\gradlew.bat -p versions/1.20.1 :fabric:runClient
+.\versions\1.20.1\gradlew.bat -p versions/1.20.1 :forge:runClient
+```
+
 ## Compatibility development
 
 Build each independent version project with its Wrapper and matching Java
