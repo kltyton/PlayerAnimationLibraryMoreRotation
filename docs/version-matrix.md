@@ -60,6 +60,20 @@ All 20 loader/version combinations passed the user's in-game animation acceptanc
 
 ## Published release files
 
+### MoreRotation 1.3.0 (Active)
+
+GitHub Release: [v1.3.0](https://github.com/kltyton/PlayerAnimationLibraryMoreRotation/releases/tag/v1.3.0)
+
+| Minecraft | Fabric / Forge, Modrinth | NeoForge, Modrinth | Fabric / Forge, CurseForge | NeoForge, CurseForge |
+| --- | --- | --- | --- | --- |
+| 1.20.1 (Fabric / Forge) | [jLMqP2iW](https://modrinth.com/mod/playeranimationlibrarymorerotation/version/jLMqP2iW) / [qogxPVVH](https://modrinth.com/mod/playeranimationlibrarymorerotation/version/qogxPVVH) | — | [9948036](https://www.curseforge.com/minecraft/mc-mods/player-animation-library-more-rotation/files/9948036) / [9948037](https://www.curseforge.com/minecraft/mc-mods/player-animation-library-more-rotation/files/9948037) | — |
+| 1.21.1 | [oLNbeSdd](https://modrinth.com/mod/playeranimationlibrarymorerotation/version/oLNbeSdd) | [dsGRtI9L](https://modrinth.com/mod/playeranimationlibrarymorerotation/version/dsGRtI9L) | [9948038](https://www.curseforge.com/minecraft/mc-mods/player-animation-library-more-rotation/files/9948038) | [9948041](https://www.curseforge.com/minecraft/mc-mods/player-animation-library-more-rotation/files/9948041) |
+| 26.1.2 | [JJnwlGq9](https://modrinth.com/mod/playeranimationlibrarymorerotation/version/JJnwlGq9) | [JjQQDZ88](https://modrinth.com/mod/playeranimationlibrarymorerotation/version/JjQQDZ88) | [9948042](https://www.curseforge.com/minecraft/mc-mods/player-animation-library-more-rotation/files/9948042) | [9948045](https://www.curseforge.com/minecraft/mc-mods/player-animation-library-more-rotation/files/9948045) |
+| 26.2 | [8DmDxvCt](https://modrinth.com/mod/playeranimationlibrarymorerotation/version/8DmDxvCt) | [XPKMqgiA](https://modrinth.com/mod/playeranimationlibrarymorerotation/version/XPKMqgiA) | [9948046](https://www.curseforge.com/minecraft/mc-mods/player-animation-library-more-rotation/files/9948046) | [9948047](https://www.curseforge.com/minecraft/mc-mods/player-animation-library-more-rotation/files/9948047) |
+| 26.3 | [neikHtaW](https://modrinth.com/mod/playeranimationlibrarymorerotation/version/neikHtaW) | [uuECR0oq](https://modrinth.com/mod/playeranimationlibrarymorerotation/version/uuECR0oq) | [9948049](https://www.curseforge.com/minecraft/mc-mods/player-animation-library-more-rotation/files/9948049) | [9948050](https://www.curseforge.com/minecraft/mc-mods/player-animation-library-more-rotation/files/9948050) |
+
+### MoreRotation 1.1.0 (Historical)
+
 MoreRotation 1.1.0 files for each Minecraft version and loader. Modrinth versions are publicly listed. CurseForge accepted all uploads; file links become available after platform processing and review.
 
 | Minecraft | Fabric, Modrinth | NeoForge, Modrinth | Fabric, CurseForge | NeoForge, CurseForge |
